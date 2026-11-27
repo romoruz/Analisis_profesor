@@ -180,7 +180,7 @@ Ver `docs/pruebas_chat/ronda2_2026-11-27.md`. Las cifras de los dos chats se rep
       probabilidades son comparables entre corridas y chats. Agregar `materias/sd2/materia.toml`
       con los 10 arquetipos de legacy.
       *Acepta:* dos corridas con el mismo `materia.toml` dan las mismas claves K.
-- [ ] 2.10 **Procedencia de las salidas.** Cada JSON (`04`, `06`, `07`, `simulacros`) guarda el
+- [x] 2.10 **Procedencia de las salidas.** Cada JSON (`04`, `06`, `07`, `simulacros`) guarda el
       sha256 de sus entradas; `validar-guia` marca como desfasada cualquier salida cuyas entradas
       cambiaron después.
       *Acepta:* editar `05_etiquetas.csv` después de `dificultad` hace fallar `validar-guia`.
@@ -262,7 +262,7 @@ Datos de aceptación:
 
 **Lote G4: estabilidad entre corridas** (antes 2.9-2.11)
 - [ ] 2.9 `materias/sd2/materia.toml` con los 10 arquetipos de legacy (estmat ya está hecho).
-- [ ] 2.10 Procedencia (sha256 de entradas) y salidas desfasadas en `validar-guia`.
+- [x] 2.10 Procedencia (sha256 de entradas) y salidas desfasadas en `validar-guia`.
 - [x] 2.11 Ventana de minutos con holgura y tasa de aceptación.
 - [ ] G.10 Final acumulativo: con `parcial = "final"` y moldes de varios parciales, cada parcial
       pesa por igual en el molde y no por su número de exámenes. Se documenta en METODOLOGIA §5.
