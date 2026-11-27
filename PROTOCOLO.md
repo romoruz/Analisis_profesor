@@ -314,6 +314,12 @@ intervalo, y cada tema cita ids de `03_items.jsonl`. Secciones:
 
 Corre `python ap.py validar-guia <id>` al final. Si falla, corrige antes de entregar.
 
+Antes de entregar, valida citas, cifras de la tabla y vigencia de las salidas con:
+
+```
+python ap.py validar-guia <id>
+```
+
 ## 10. Entrega
 
 Dale al usuario:
