@@ -411,6 +411,7 @@ def _simula_con_grupos(
     guardar: bool = False,
     grupos_idx: Sequence[set[int]] = (),
 ):
+    """Ejecuta `R` simulaciones aceptadas y devuelve `(probs, examenes, probs_g, acc, intentos)`."""
     usar_np = np is not None and not isinstance(rng, _RngPuro)
     ctx = _preparar_contexto_simulacion(cfg, beta=beta, rho=rho, kappa=kappa, usar_np=usar_np)
     k_lista = ctx["K"]
@@ -418,8 +419,11 @@ def _simula_con_grupos(
     cuenta_g = [0.0] * len(grupos_idx)
     ex: list[list[str]] = []
     acc = 0
+    intentos = 0
+    max_intentos = max(R * 1000, 100_000)
 
-    while acc < R:
+    while acc < R and intentos < max_intentos:
+        intentos += 1
         th_m, th_n, p_mol = _sortear_theta(ctx, rng, pi=pi)
         elig, _ = _intentar_examen_bajo_theta(ctx, rng, th_m, th_n, p_mol)
         if elig is None:
@@ -436,9 +440,16 @@ def _simula_con_grupos(
         if guardar:
             ex.append([k_lista[j] for j in elig])
 
+    if acc < R:
+        lo, hi = ctx["lo"], ctx["hi"]
+        raise ValueError(
+            f"Ventana de minutos [{lo}, {hi}] demasiado estrecha: solo {acc}/{R} exámenes "
+            f"aceptados tras {intentos} intentos."
+        )
+
     probs = cuenta / R if usar_np else [c / R for c in cuenta]
     probs_g = [c / R for c in cuenta_g]
-    return probs, ex, probs_g
+    return probs, ex, probs_g, acc, intentos
 
 
 def simula(
@@ -458,7 +469,7 @@ def simula(
     Berger, Bernardo y Sun `arXiv:1504.02689` en `docs/INVESTIGACION.md`).
     Preserva exactamente la secuencia de llamadas a `rng` respecto a `legacy/`.
     """
-    probs, ex, _ = _simula_con_grupos(
+    probs, ex, _probs_g, _acc, _intentos = _simula_con_grupos(
         cfg, R, rng, beta=beta, pi=pi, rho=rho, kappa=kappa, guardar=guardar
     )
     return probs, ex
@@ -476,7 +487,7 @@ def _rejilla_con_grupos(
     tabla = []
     tabla_g = []
     for vals in itertools.product(*(malla[n] for n in nombres)):
-        p, _, p_g = _simula_con_grupos(
+        p, _, p_g, _, _ = _simula_con_grupos(
             cfg, R, rng, **dict(zip(nombres, vals, strict=True)), grupos_idx=grupos_idx
         )
         tabla.append([float(x) for x in p])
@@ -527,13 +538,27 @@ def corre(
     k_lista = list(cfg["arquetipos"])
     g_nombres, g_arqs, g_indices = _resolver_grupos(cfg, k_lista)
 
-    base, ex, base_g = _simula_con_grupos(
+    base, ex, base_g, n_acc, n_intentos = _simula_con_grupos(
         cfg, R, rng, guardar=True, grupos_idx=g_indices
     )
+    tasa_acept = n_acc / n_intentos if n_intentos > 0 else 0.0
+    lo_min, hi_min = float(cfg["ventana"][0]), float(cfg["ventana"][1])
+    avisos_modelo: list[str] = []
+    if tasa_acept < 0.05:
+        avisos_modelo.append(
+            f"Tasa de aceptación baja ({tasa_acept:.1%}, {n_acc}/{n_intentos} intentos) "
+            f"para la ventana [{lo_min:g}, {hi_min:g}] min (< 5 %); "
+            "considera ampliar la ventana de minutos."
+        )
     out: dict = {
         "K": k_lista,
         "nombres": {k: cfg["arquetipos"][k][0] for k in k_lista},
         "minutos": {k: cfg["arquetipos"][k][1] for k in k_lista},
+        "ventana_minutos": [lo_min, hi_min],
+        "tasa_aceptacion": round(tasa_acept, 4),
+        "n_aceptados_simulacion": n_acc,
+        "n_intentos_simulacion": n_intentos,
+        "avisos_modelo": avisos_modelo,
         "p_base": {k: round(float(v), 3) for k, v in zip(k_lista, base, strict=True)},
     }
     p_grupos: dict[str, dict] = {
@@ -1032,8 +1057,33 @@ def construir_cfg_desde_etiquetas(
     formato = config.get("formato", {})
     preg_cfg = formato.get("preguntas") or {"4": 1.0}
     n_dist = {int(k): float(v) for k, v in preg_cfg.items()}
-    mins = formato.get("minutos") or [75.0, 100.0]
-    ventana = (float(mins[0]), float(mins[-1]))
+
+    minutos_por_doc: dict[str, float] = {}
+    for et, doc_id, _fecha, _parcial in preguntas_examen:
+        if doc_id not in molde_docs:
+            continue
+        if et.minutos is not None and et.minutos > 0:
+            min_q = float(et.minutos)
+        elif et.arquetipo in arquetipos_cfg:
+            min_q = float(arquetipos_cfg[et.arquetipo][1])
+        else:
+            min_q = 0.0
+        minutos_por_doc[doc_id] = minutos_por_doc.get(doc_id, 0.0) + min_q
+    minutos_molde = {
+        d: round(minutos_por_doc[d], 2) for d in sorted(minutos_por_doc) if minutos_por_doc[d] > 0
+    }
+
+    mins = formato.get("minutos") or []
+    if mins:
+        ventana = (float(mins[0]), float(mins[-1]))
+        ventana_origen = "explicita"
+    elif minutos_molde:
+        vals_m = list(minutos_molde.values())
+        ventana = (round(0.8 * min(vals_m), 2), round(1.15 * max(vals_m), 2))
+        ventana_origen = "molde"
+    else:
+        ventana = (75.0, 100.0)
+        ventana_origen = "defecto"
     modelo_cfg = config.get("modelo", {})
     rest_cfg = config.get("restricciones") or {}
     ob_cfg = [str(k) for k in rest_cfg.get("obligatorios", [])]
@@ -1089,6 +1139,9 @@ def construir_cfg_desde_etiquetas(
     resumen_derivacion = {
         "n_examenes_molde": len(molde_docs),
         "examenes_molde": sorted(molde_docs),
+        "minutos_molde": minutos_molde,
+        "ventana": [ventana[0], ventana[1]],
+        "ventana_origen": ventana_origen,
         "examenes_rotacion": sorted(docs_rotados),
         "avisos_rotacion": avisos_rotacion,
         "n_examenes_vistos": len(orden_ex),
