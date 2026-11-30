@@ -15,7 +15,10 @@ from pathlib import Path
 
 from analisis_profesor import __version__
 
-PENDIENTES: dict[str, tuple[str, str]] = {}
+PENDIENTES: dict[str, tuple[str, str]] = {
+    "ficha": ("Fase G (G.5)", "-> entregables/FICHA_TECNICA.md desde los JSON"),
+    "plan": ("Fase G (G.4)", "-> 11_plan.json: plan de cobertura de estudio"),
+}
 
 LIBRERIAS = {  # nombre de import: para qué sirve
     "numpy": "obligatoria para el modo completo",
