@@ -14,7 +14,11 @@ Generada el {{fecha}} con el protocolo v{{version_protocolo}} a partir de {{n_ex
 ### Reciclaje
 ### Examen contra tarea
 ### Formato
-## 3. Temas por probabilidad
+## 3. Cómo estudiar con la ficha técnica
+<!-- Interpreta FICHA_TECNICA.md: qué temas primero (plan de cobertura), grupos obligatorios,
+dónde perdiste puntos. No copies la tabla completa; cita sus cifras. -->
+
+## 3b. Temas por probabilidad (resumen de la ficha)
 | Tipo | Descripción | p | Intervalo 90 % | Mín-máx sensibilidad | Evidencia (ids) |
 |---|---|---|---|---|---|
 ## 4. Lista de estudio literal

@@ -1,0 +1,112 @@
+% Plantilla de la guía completa del temario (PROTOCOLO.md §11).
+% Uso: copia este archivo a trabajo/<id>/entregables/guia_completa/guia.tex, llena los campos
+% \Materia, \Clave, ... y agrega un \input{cap_NN} por capítulo. Lee ESTRUCTURA.md.
+\documentclass[11pt]{report}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\IfFileExists{spanish.ldf}{\usepackage[spanish,es-noquoting,es-nodecimaldot]{babel}}{}
+\usepackage{mathpazo}                 % texto y matemáticas tipo Palatino
+\usepackage[scaled=0.92]{helvet}      % títulos sans serif
+\usepackage{amsmath,amssymb}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{xcolor,booktabs,enumitem,tikz}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr,titlesec}
+\usepackage[hidelinks]{hyperref}
+
+% ---------- Datos de la portada (los llena la IA) ----------
+\newcommand{\Materia}{Nombre de la materia}
+\newcommand{\Subtitulo}{La guía definitiva para el examen final}
+\newcommand{\Clave}{CLAVE-0000 \textperiodcentered{} Universidad \textperiodcentered{} Semestre}
+\newcommand{\Temario}{Capítulos 1 a N: lista corta del temario}
+\newcommand{\Fuentes}{Elaborada a partir de: notas de clase, tareas, parciales y finales del
+material proporcionado. Notación: declara aquí las parametrizaciones del curso.}
+
+% ---------- Colores (mismos significados en todas las guías) ----------
+\definecolor{azul}{HTML}{1F4E79}      % títulos, definición, procedimiento
+\definecolor{morado}{HTML}{5B2C8F}    % resultado
+\definecolor{verde}{HTML}{2E7D32}     % intuición
+\definecolor{naranja}{HTML}{C65911}   % en el examen
+\definecolor{rojo}{HTML}{B71C1C}      % error común
+\definecolor{gris}{HTML}{4D4D4D}      % conexión
+\definecolor{grisclaro}{HTML}{DCE3EC} % ejemplo
+
+\titleformat{\chapter}[display]{\sffamily\bfseries\color{azul}}
+  {\large CAPÍTULO \thechapter}{4pt}{\Huge}[\vspace{2pt}{\color{azul}\titlerule[0.8pt]}]
+\titleformat{\section}{\sffamily\bfseries\Large\color{azul}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\sffamily\bfseries\large\color{azul}}{\thesubsection}{0.6em}{}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small\sffamily\leftmark}\fancyhead[R]{\small\sffamily Guía de \Materia}
+\fancyfoot[C]{\small\sffamily\thepage}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+
+% ---------- Cajas ----------
+\tcbset{base/.style={enhanced,breakable,arc=2pt,boxrule=0.6pt,left=6pt,right=6pt,
+  fonttitle=\sffamily\bfseries\small,before skip=8pt,after skip=8pt}}
+\newtcolorbox{definicion}[1]{base,colback=azul!8,colframe=azul,title={Definición: #1}}
+\newtcolorbox{resultado}[1]{base,colback=morado!7,colframe=morado,title={Resultado: #1}}
+\newtcolorbox{intuicion}[1][]{base,colback=verde!8,colframe=verde,title={Intuición\ifx&#1&\else: #1\fi}}
+\newtcolorbox{procedimiento}[1]{base,colback=white,colframe=azul,borderline west={3pt}{0pt}{azul},
+  title={Procedimiento paso a paso: #1}}
+% En el examen: probabilidad de la FICHA TÉCNICA + ids de evidencia (obligatorio)
+\newtcolorbox{enelexamen}[2]{base,colback=naranja!8,colframe=naranja,
+  title={En el examen \hfill p = #1 \quad evidencia: #2}}
+\newtcolorbox{error}[1][]{base,colback=rojo!7,colframe=rojo,title={Error común\ifx&#1&\else: #1\fi}}
+\newtcolorbox{conexion}{base,colback=gris!6,colframe=gris,title={Conexión con otros temas}}
+\newcounter{ejemplo}[chapter]
+\renewcommand{\theejemplo}{\thechapter.\arabic{ejemplo}}
+% #1 = fuente: "Parcial 1 2025, P2 (P1_2025:Q2)", "Tarea (Bloque_2:19)" o "propio"
+\newtcolorbox{ejemplo}[1]{base,colback=white,colframe=grisclaro!70!azul,coltitle=azul,
+  colbacktitle=grisclaro,step=ejemplo,title={Ejemplo \theejemplo{} (#1)}}
+\newcommand{\solucion}{\par{\color{verde}\sffamily\bfseries Solución.} }
+\newcommand{\verificado}{\hfill{\color{verde}\checkmark}}   % pasó 10_verificacion_guia.md
+
+\begin{document}
+% ---------- Portada ----------
+\begin{titlepage}
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[azul] (current page.north west) rectangle ([yshift=-8.5cm]current page.north east);
+  \node[anchor=north west,text width=15cm,text=white,font=\sffamily] at ([xshift=2.2cm,yshift=-2.2cm]current page.north west)
+    {{\fontsize{26}{30}\selectfont\bfseries \Materia}\\[14pt]{\Large \Subtitulo}\\[16pt]\Clave\\[2pt]\Temario};
+\end{tikzpicture}\par
+\vspace*{8cm}
+\noindent{\sffamily\bfseries Qué contiene esta guía}\par
+\begin{itemize}[leftmargin=1.2em,itemsep=1pt]
+  \item La ficha técnica del examen: qué temas salen, con qué probabilidad y qué estudiar primero.
+  \item Toda la teoría del temario desde cero, con definiciones precisas y sus hipótesis.
+  \item Ejemplos resueltos paso a paso, la mayoría tomados o adaptados de exámenes del profesor.
+  \item Errores comunes, estrategia, preguntas de teoría y un examen simulado resuelto.
+  \item Formulario y tablas.
+\end{itemize}
+\vfill{\small\color{gris}\Fuentes}
+\end{titlepage}
+\tableofcontents
+
+% ---------- Capítulo 0 (obligatorio) ----------
+\setcounter{chapter}{-1}
+\chapter{Antes de empezar}
+\section{Cómo usar esta guía}
+Los recuadros de color significan siempre lo mismo:
+\begin{definicion}{nombre del concepto}Lo que \emph{es} un objeto matemático.\end{definicion}
+\begin{resultado}{nombre del resultado}Fórmulas y teoremas, con todas sus hipótesis.\end{resultado}
+\begin{intuicion}La idea detrás de la fórmula.\end{intuicion}
+\begin{procedimiento}{tipo de problema}El algoritmo para resolverlo.\end{procedimiento}
+\begin{enelexamen}{0.00}{ids}Cómo aparece el tema en los exámenes reales.\end{enelexamen}
+\begin{error}Los errores que más puntos cuestan.\end{error}
+\begin{conexion}Cómo se relaciona con lo que viste antes o lo que viene.\end{conexion}
+\begin{ejemplo}{propio}Enunciado.\solucion Desarrollo.\verificado\end{ejemplo}
+
+\section{Ficha técnica del examen}
+% Pega aquí FICHA_TECNICA.md convertida a LaTeX (tablas con booktabs). No cambies cifras.
+\section{Cómo es el examen}
+\section{Mapa del curso}
+\section{Caja de herramientas matemáticas}
+
+% ---------- Capítulos del temario ----------
+% \input{cap_01}
+% \input{cap_02}
+% ---------- Estrategia, examen simulado, formulario ----------
+% \input{cap_estrategia}
+% \input{cap_simulado}
+% \appendix \input{formulario}
+\end{document}
