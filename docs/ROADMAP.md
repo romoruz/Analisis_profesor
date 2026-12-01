@@ -267,6 +267,52 @@ Datos de aceptación:
       El orquestador audita: reproducibilidad, `validar-guia --completa` y revisión matemática por
       muestreo de 10 ejemplos.
 
+## Fase H: Consistencia entre corridas y validación real (después de la G)
+
+Motivación: `docs/pruebas_chat/estmat_gemini_2026-12-01.md`. Dos IAs con el mismo material
+coinciden por unidad en suficiencia, estimación puntual y contraste (diferencias ≤ 0.05
+preguntas), pero no en la p por arquetipo, ni en intervalos (0.49) ni en teoría y CICR (alrededor
+de 0.2).
+
+- [ ] H.1 **Unidades del temario:** `[unidades]` en `materia.toml` (arquetipo → unidad) y
+      `esperadas_por_unidad` en `07_modelo.json` (media e intervalo 90 %), que la ficha muestra
+      antes que la tabla por arquetipo.
+      *Acepta:* con los `07_modelo.json` de Claude y Gemini de estmat, la tabla coincide con la
+      bitácora (±0.01).
+- [ ] H.2 **`ap.py consenso <trabajo1> <trabajo2> [...]`** → `12_consenso.json`:
+      - preguntas esperadas por unidad de cada corrida, promedio y dispersión;
+      - α de Krippendorff entre corridas para `fuente` y `nivel` en los ids de examen comunes;
+      - pares de reciclaje en los que coinciden;
+      - aviso: las IAs comparten sesgos (errores correlacionados), así que el acuerdo es una cota
+        superior de la confiabilidad.
+
+      *Acepta:* sobre las dos corridas de estmat, reporta las 6 unidades con su diferencia, y el
+      α de fuentes se calcula sobre los 32 ids de examen.
+- [ ] H.3 **`ap.py verificar-enunciados <id>`:** extrae de `SIMULACROS.md` (y de la guía) los
+      cuantiles t, χ², F y z, Φ(x), probabilidades binomiales y de Poisson, y límites de
+      Clopper-Pearson y de Poisson exactos; los recalcula con scipy y reporta diferencias
+      > 5·10⁻⁴.
+      *Acepta:* un fixture con el enunciado de Clopper-Pearson (n = 25, s = 10, límites 0.2105 y
+      0.6138) se marca como incorrecto (exactos: 0.2113 y 0.6133); los 28 cuantiles correctos de
+      Gemini pasan.
+- [ ] H.4 **`ap.py evaluar <materia> <examen>`:** puntúa una predicción congelada de
+      `predicciones/` contra el examen real etiquetado:
+      - Brier por arquetipo y por unidad;
+      - error absoluto en preguntas por unidad;
+      - afirmaciones verificables cumplidas;
+      - comparación contra las líneas base uniforme y "solo frecuencia".
+
+      *Acepta:* test con `mini`; primer uso real con el final de estmat.
+- [ ] H.5 **Backtesting real** (adelanta la 4.3) con los 6 parciales de estmat: predecir cada
+      parcial con los anteriores (orden temporal) y puntuar contra las líneas base.
+      *Acepta:* tabla de Brier y log score por parcial predicho, con su n; si el modelo no le gana
+      a la uniforme, se dice.
+- [ ] H.6 **Plan de estudio con evidencia** en `ap.py plan`: además del orden de cobertura
+      (G.4), un calendario con práctica de recuperación diaria, repaso espaciado (cada tema al
+      menos 2 veces, separadas ≥ 2 días) e intercalado de tipos en las últimas sesiones.
+      *Acepta:* ningún tema aparece una sola vez; cada día tiene al menos un bloque de práctica
+      sin solución.
+
 ## Fase 3: Extracción y etiquetado de calidad
 
 - [x] 3.1 `acuerdo`: α de Krippendorff ordinal entre las dos pasadas del paso 5.2 (y contra

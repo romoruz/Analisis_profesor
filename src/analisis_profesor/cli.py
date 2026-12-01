@@ -18,6 +18,9 @@ from analisis_profesor import __version__
 PENDIENTES: dict[str, tuple[str, str]] = {
     "ficha": ("Fase G (G.5)", "-> entregables/FICHA_TECNICA.md desde los JSON"),
     "plan": ("Fase G (G.4)", "-> 11_plan.json: plan de cobertura de estudio"),
+    "verificar-enunciados": ("Fase H (H.3)", "recalcula cuantiles y probabilidades de enunciados"),
+    "consenso": ("Fase H (H.2)", "compara corridas de distintas IAs por unidad"),
+    "evaluar": ("Fase H (H.4)", "puntúa una predicción congelada contra el examen real"),
 }
 
 LIBRERIAS = {  # nombre de import: para qué sirve

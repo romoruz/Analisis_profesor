@@ -145,6 +145,10 @@ de dónde sale. Anótalo en `fuente` y `nivel` del paso 5. Busca sobre todo:
 - **Perfil de la materia** (`perfil` en `materia.toml`): elige el que corresponda del Anexo A
   (`analisis`, `algebra`, `probabilidad_estadistica`, `optimizacion`, `ecuaciones_diferenciales`,
   `computacional`). Fija la rúbrica de dificultad por defecto y los verificadores sugeridos.
+- **Unidades** (`[unidades]`, obligatorio): asigna cada arquetipo a una unidad del temario
+  (p. ej. `contraste = ["H", "I", "J", "K"]`). La p de un arquetipo depende de qué tan fino
+  partiste el temario. En cambio, las **preguntas esperadas por unidad** sí son comparables entre
+  corridas y chats, y la ficha las reporta.
 - **Grupos** (`[grupos]`): bloques del temario para los que importa la probabilidad de "al menos
   una" (p. ej. `contraste = ["H", "I", "J", "K"]`).
 - **Restricciones** (`[restricciones]`): lo que el profe anunció o lo que se cumplió en todos
@@ -236,6 +240,9 @@ verificacion: |
 - Las variantes deben quedar a ±1 punto de dificultad del objetivo que reporta `07_modelo.json`
   para su arquetipo. Calcula sus rasgos con la misma rúbrica; no "declares" la dificultad.
 - Números limpios, pero no triviales.
+- **Todo valor numérico que des en un enunciado** (cuantiles, probabilidades, valores de una
+  función de distribución, límites de un intervalo exacto) se calcula con código, no de memoria.
+  Antes de armar, corre `python ap.py verificar-enunciados <id>`.
 
 Luego corre `python ap.py verificar <id>`. Ejecuta cada bloque `verificacion` en un
 subproceso con límite de tiempo y marca el ejercicio como verificado o no (`08_verificacion.json`).
@@ -296,7 +303,13 @@ intervalo, y cada tema cita ids de `03_items.jsonl`. Secciones:
    intervalo y conclusión), formato.
 3. **Cómo estudiar con la ficha:** qué temas primero y por qué, según el plan de cobertura.
 4. **Lista de estudio literal.**
-5. **Plan de estudio** por días hasta la fecha del examen.
+5. **Plan de estudio** por días hasta la fecha del examen (o en días relativos), con técnicas de
+   eficacia comprobada (Dunlosky et al., 2013):
+   - **práctica de recuperación:** resolver sin ver la solución (ejercicios y simulacros), no
+     releer;
+   - **práctica espaciada:** cada tema vuelve al menos 2 veces, con días de separación;
+   - **práctica intercalada:** mezclar tipos de problema en una misma sesión una vez dominados
+     por separado. La evidencia es más débil, úsala como complemento.
 6. **Limitaciones.**
 
 Corre `python ap.py validar-guia <id>` al final. Si falla, corrige antes de entregar.
@@ -318,6 +331,13 @@ Es un documento de estudio de principio a fin, tipo libro: teoría desde cero, e
 del nivel del examen, estrategia y examen simulado. Se escribe en LaTeX con
 `plantillas/guia_completa/guia.tex` (cajas de color ya definidas) y se compila a PDF. Lee
 `plantillas/guia_completa/ESTRUCTURA.md` antes de empezar.
+
+### 11.0 Consenso entre chats (opcional, recomendado)
+
+Si el usuario ya corrió el protocolo en otra IA y sube ese zip de `trabajo/`, corre
+`python ap.py consenso trabajo/<id> <otro_trabajo>`. La guía reporta las preguntas esperadas por
+unidad de cada corrida, su promedio y su diferencia como "incertidumbre de etiquetado". Donde
+las corridas discrepen, dilo.
 
 ### 11.1 Estructura obligatoria
 
@@ -390,6 +410,10 @@ de `trabajo/`.
   márcalos `tipo=otro` en el inventario, no los abras y anótalo en `supuestos.md`.
 - **No simules el protocolo.** Si no pudiste correr un paso [script], dilo en tu primer mensaje y
   en la ficha de ejecución; nunca presentes cifras como si vinieran de los scripts.
+- **No inventes fechas.** Si no sabes la fecha del examen, el plan va en días relativos
+  ("Día 1, Día 2..."). No fijes una fecha supuesta.
+- **No exageres.** Una coincidencia aproximada no "reproduce exactamente" nada; usa el lenguaje
+  de la conclusión que dan los JSON ("no concluyente", "distinguible de cero").
 - **No inventes material:** ni preguntas de examen, ni fechas, ni calificaciones. Si algo no está
   en el zip, es un supuesto y va en `supuestos.md`.
 - **Las cifras las dan los scripts.** En modo sin código, di explícitamente que son

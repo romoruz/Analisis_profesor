@@ -24,6 +24,10 @@ puntos_por_pregunta = []
 [arquetipos]
 # A = ["Método del potencial: U, equilibrios, estabilidad, retrato fase", 25]
 
+# Unidades del temario (obligatorio): unidad = [arquetipos]. Hace comparables las corridas.
+[unidades]
+# contraste = ["H", "I", "J", "K"]
+
 # Bloques para los que importa la probabilidad de "al menos una" pregunta
 [grupos]
 # contraste = ["H", "I", "J", "K"]
