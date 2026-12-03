@@ -207,6 +207,11 @@ Datos de aceptación:
       *Acepta:* con `materias/estmat/materia.toml`, el 100 % de los exámenes simulados trae T y al
       menos una de H-K; los 5 simulacros también. SD-II sin `[restricciones]` reproduce legacy
       exacto.
+- [ ] G.1b **Máximo por grupo** (`restricciones.a_lo_mas = { contraste = 2 }`). Con estmat
+      real, G.1 ya garantiza la teoría y al menos una de contraste, pero el sorteo 4 salió con 3
+      de contraste (J, I, H) cuando el profe anunció 1 o 2.
+      *Acepta:* con `a_lo_mas = { contraste = 2 }` en `materias/estmat/materia.toml`, el 100 % de
+      los simulados trae entre 1 y 2 de H-K; SD-II sin cambios.
 - [x] G.2 `[grupos]`: `p_grupos` en `07_modelo.json`, con P(al menos una del grupo), intervalo
       90 % y rango de sensibilidad.
       *Acepta:* estmat da `contraste` = 1.0 con la restricción. SD-II con `demostraciones = [G, H]`
