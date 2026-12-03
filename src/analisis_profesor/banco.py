@@ -279,6 +279,20 @@ def verificar_ejercicio(ej: EjercicioBanco, *, timeout_s: float = 15.0) -> dict:
         }
 
 
+def resolver_ruta_verificacion(
+    base: Path, archivo: str | Path | None = None
+) -> tuple[Path, Path, bool]:
+    """Resuelve `(ruta_md, ruta_salida_json, es_banco_principal)` para `verificar`."""
+    ruta_principal = base / "08_banco.md"
+    if archivo is None or str(archivo).strip() == "":
+        return ruta_principal, base / "08_verificacion.json", True
+    cand = Path(archivo)
+    ruta_md = cand if (cand.is_absolute() or cand.is_file()) else (base / cand)
+    es_principal = ruta_md.resolve() == ruta_principal.resolve()
+    ruta_json = (base / "08_verificacion.json") if es_principal else ruta_md.with_suffix(".json")
+    return ruta_md, ruta_json, es_principal
+
+
 def verificar_banco(
     materia: str,
     raiz_trabajo: Path | None = None,
@@ -286,10 +300,12 @@ def verificar_banco(
     timeout_s: float = 15.0,
     ids: Sequence[str] | None = None,
     ruta_banco: Path | None = None,
+    ruta_salida: Path | None = None,
 ) -> dict:
-    """Verifica todos los ejercicios (o un subconjunto `ids`) y escribe `08_verificacion.json`."""
+    """Verifica todos los ejercicios (o un subconjunto `ids`) y escribe su JSON de salida."""
     base = (raiz_trabajo or Path("trabajo")) / materia
-    ruta_md = ruta_banco or (base / "08_banco.md")
+    ruta_md, destino_default, es_principal = resolver_ruta_verificacion(base, ruta_banco)
+    destino_json = ruta_salida or destino_default
     ejercicios = leer_banco(ruta_md)
 
     if ids:
@@ -316,9 +332,10 @@ def verificar_banco(
     auto_fallo = sum(1 for r in resultados if r["estado"] in ("fallo", "timeout"))
     manuales = sum(1 for r in resultados if r["estado"] == "manual")
     verificados = sum(1 for r in resultados if r["verificado"])
-    faltantes_nivel = niveles_faltantes_por_arquetipo(seleccionados)
+    faltantes_nivel = niveles_faltantes_por_arquetipo(seleccionados) if es_principal else {}
     salida = {
         "materia": materia,
+        "archivo": ruta_md.name,
         "timeout_s": timeout_s,
         "total": len(resultados),
         "automaticos_ok": auto_ok,
@@ -330,7 +347,7 @@ def verificar_banco(
         "resultados": resultados,
     }
     if not ids:
-        (base / "08_verificacion.json").write_text(
+        destino_json.write_text(
             json.dumps(salida, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
     return salida
@@ -431,6 +448,7 @@ __all__ = [
     "niveles_faltantes_por_arquetipo",
     "normalizar_nivel",
     "parsear_rasgos",
+    "resolver_ruta_verificacion",
     "verificar_banco",
     "verificar_ejercicio",
     "asdict",
