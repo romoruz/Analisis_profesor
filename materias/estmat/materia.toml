@@ -49,7 +49,7 @@ contraste = ["H", "I", "J", "K"]
 # Anunciado por el profe: 1-2 preguntas obligatorias de contraste y parte de teoría.
 obligatorios = ["T"]
 al_menos_uno_de = [["H", "I", "J", "K"]]
-# a_lo_mas = { contraste = 2 }   # se activa con la tarea G.1b
+a_lo_mas = { contraste = 2 }
 puntos = { T = 20 }
 
 [rasgos]

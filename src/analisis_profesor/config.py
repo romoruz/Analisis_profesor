@@ -291,6 +291,7 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
 
     rest_raw = crudo.get("restricciones") or {}
     al_menos_raw = rest_raw.get("al_menos_uno_de") or []
+    a_lo_mas_raw = rest_raw.get("a_lo_mas") or {}
     puntos_raw = rest_raw.get("puntos") or {}
     restricciones = {
         "obligatorios": [str(k) for k in rest_raw.get("obligatorios", [])],
@@ -298,6 +299,7 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
             [str(k) for k in (grp if isinstance(grp, (list, tuple)) else [grp])]
             for grp in al_menos_raw
         ],
+        "a_lo_mas": {str(nom): int(lim) for nom, lim in a_lo_mas_raw.items()},
         "puntos": {str(k): float(v) for k, v in puntos_raw.items()},
     }
     grupos_raw = crudo.get("grupos") or {}
