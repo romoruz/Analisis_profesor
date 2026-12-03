@@ -21,7 +21,9 @@ from analisis_profesor.banco import (
 )
 from analisis_profesor.config import leer_config_materia
 from analisis_profesor.dificultad import score_item
-from analisis_profesor.modelo import calcular_modelo
+from analisis_profesor.esquemas import Item, leer_jsonl
+from analisis_profesor.etiquetas import leer_etiquetas
+from analisis_profesor.modelo import calcular_modelo, derivar_puntos_molde
 from analisis_profesor.salida import escribir_entregables
 
 try:
@@ -51,6 +53,80 @@ def _cargar_verificacion(
     if ruta_verif.is_file():
         return json.loads(ruta_verif.read_text(encoding="utf-8"))
     return verificar_banco(materia, raiz_trabajo=raiz_trabajo)
+
+
+def asignar_puntos_examen(
+    arquetipos: Sequence[str],
+    *,
+    restricciones_puntos: Mapping[str, float] | None = None,
+    puntos_formato: Sequence[float] = (),
+    mediana_por_arquetipo: Mapping[str, float] | None = None,
+    total_molde: float | None = None,
+) -> list[float]:
+    """Asigna puntos por pregunta respetando restricciones, medianas de molde y reparto igual."""
+    n = len(arquetipos)
+    if n == 0:
+        return []
+    rest = {str(k): float(v) for k, v in (restricciones_puntos or {}).items()}
+    med = {str(k): float(v) for k, v in (mediana_por_arquetipo or {}).items() if float(v) > 0}
+    if not rest and len(puntos_formato) == n:
+        return [round(float(x), 2) for x in puntos_formato]
+
+    if total_molde is not None and total_molde > 0:
+        total_obj = float(total_molde)
+    elif puntos_formato:
+        total_obj = float(sum(puntos_formato))
+    elif rest:
+        total_obj = 100.0 if max(rest.values()) > 10.0 else 10.0
+    else:
+        total_obj = 10.0
+
+    pts = [float(rest[k]) if k in rest else 0.0 for k in arquetipos]
+    libres = [i for i, k in enumerate(arquetipos) if k not in rest]
+    if not libres:
+        return [round(v, 2) for v in pts]
+
+    suma_fijas = sum(pts[i] for i in range(n) if i not in libres)
+    resto = max(0.0, total_obj - suma_fijas)
+
+    meds_presentes = [med[arquetipos[i]] for i in libres if arquetipos[i] in med]
+    if meds_presentes:
+        media_def = sum(meds_presentes) / len(meds_presentes)
+        pesos = [med.get(arquetipos[i], media_def) for i in libres]
+    else:
+        pesos = [1.0] * len(libres)
+
+    suma_pesos = sum(pesos)
+    crudos = (
+        [resto * (w / suma_pesos) for w in pesos]
+        if suma_pesos > 0
+        else [0.0] * len(libres)
+    )
+
+    pts_red = [round(v, 2) for v in pts]
+    asignados_libres = [round(val, 2) for val in crudos[:-1]]
+    for idx_l, val_r in zip(libres[:-1], asignados_libres, strict=True):
+        pts_red[idx_l] = val_r
+    pts_red[libres[-1]] = round(max(0.0, resto - sum(asignados_libres)), 2)
+    return pts_red
+
+
+def _cargar_puntos_molde_respaldo(
+    base: Path, mod: Mapping, cfg_materia: Mapping
+) -> dict:
+    puntos_molde = mod.get("parametros_derivados", {}).get("puntos_molde")
+    if isinstance(puntos_molde, dict) and (
+        puntos_molde.get("por_arquetipo") or puntos_molde.get("total")
+    ):
+        return puntos_molde
+    ruta_items = base / "03_items.jsonl"
+    ruta_etiq = base / "05_etiquetas.csv"
+    if not ruta_items.is_file() or not ruta_etiq.is_file():
+        return {}
+    items = list(leer_jsonl(ruta_items, Item))
+    etiquetas = leer_etiquetas(ruta_etiq, rasgos=cfg_materia["rasgos"])
+    molde_docs = [m for m in cfg_materia.get("objetivo", {}).get("molde", []) if m]
+    return derivar_puntos_molde(items, etiquetas, molde_docs, cfg_materia.get("arquetipos", {}))
 
 
 def _calcular_meta_dificultad(
@@ -178,6 +254,9 @@ def armar_simulacros(
         str(k): float(v)
         for k, v in (cfg_materia.get("restricciones", {}).get("puntos") or {}).items()
     }
+    puntos_molde = _cargar_puntos_molde_respaldo(base, mod, cfg_materia)
+    mediana_por_arq = puntos_molde.get("por_arquetipo") or {}
+    total_molde = puntos_molde.get("total")
     rng = _crear_rng_armado(semilla, usar_numpy=usar_numpy)
     usados: set[str] = set()
     familias: set[str] = set()
@@ -224,30 +303,13 @@ def armar_simulacros(
             usados.add(cand.ej.id)
             familias.add(cand.ej.familia_efectiva)
 
-        if rest_puntos:
-            total_obj = (
-                sum(puntos_cfg)
-                if len(puntos_cfg) == len(mejor)
-                else (100.0 if max(rest_puntos.values()) > 10.0 else 10.0)
-            )
-            pts_lista = [
-                round(rest_puntos[c.ej.arquetipo], 2) if c.ej.arquetipo in rest_puntos else 0.0
-                for c in mejor
-            ]
-            libres = [i for i, c in enumerate(mejor) if c.ej.arquetipo not in rest_puntos]
-            if libres:
-                resto = total_obj - sum(pts_lista)
-                base_libre = round(resto / len(libres), 2)
-                for idx_l in libres[:-1]:
-                    pts_lista[idx_l] = base_libre
-                pts_lista[libres[-1]] = round(resto - base_libre * (len(libres) - 1), 2)
-        else:
-            pts_lista = [
-                puntos_cfg[idx]
-                if idx < len(puntos_cfg)
-                else round(10.0 / max(1, len(mejor)), 2)
-                for idx in range(len(mejor))
-            ]
+        pts_lista = asignar_puntos_examen(
+            [cand.ej.arquetipo for cand in mejor],
+            restricciones_puntos=rest_puntos,
+            puntos_formato=puntos_cfg,
+            mediana_por_arquetipo=mediana_por_arq,
+            total_molde=total_molde,
+        )
 
         preguntas_out: list[dict] = []
         for idx, cand in enumerate(mejor):
@@ -308,4 +370,4 @@ def armar_simulacros(
     return salida
 
 
-__all__ = ["armar_simulacros"]
+__all__ = ["armar_simulacros", "asignar_puntos_examen"]

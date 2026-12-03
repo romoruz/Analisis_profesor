@@ -6,8 +6,9 @@ import json
 import math
 import random
 import re
+import statistics
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 
@@ -791,6 +792,63 @@ def examen_en_semestre_actual(
     return False
 
 
+def derivar_puntos_molde(
+    items: Sequence[Item] | None,
+    etiquetas: Sequence[Etiqueta],
+    molde_docs: Collection[str],
+    arquetipos_validos: Collection[str],
+) -> dict:
+    """Calcula medianas de `Item.puntos_max` por arquetipo y total en exámenes molde."""
+    if not items:
+        return {
+            "total": None,
+            "por_arquetipo": {},
+            "n_examenes_con_puntos": 0,
+            "n_preguntas_con_puntos": 0,
+        }
+    items_por_id = {it.id: it for it in items}
+    k_set = set(arquetipos_validos)
+    molde_set = set(molde_docs)
+
+    total_pregs_doc: Counter[str] = Counter()
+    con_puntos_doc: Counter[str] = Counter()
+    suma_doc: dict[str, float] = {}
+    por_arq: dict[str, list[float]] = {}
+    n_preguntas_con_puntos = 0
+
+    vistos: set[str] = set()
+    for et in etiquetas:
+        if et.pasada != 1 or et.item_id in vistos:
+            continue
+        vistos.add(et.item_id)
+        doc_id, tipo_doc, _f, _p = _clasificar_item(et, items_por_id)
+        if tipo_doc != "examen" or (molde_set and doc_id not in molde_set):
+            continue
+        total_pregs_doc[doc_id] += 1
+        it = items_por_id.get(et.item_id)
+        if it is None or it.puntos_max is None or it.puntos_max <= 0:
+            continue
+        pts = float(it.puntos_max)
+        con_puntos_doc[doc_id] += 1
+        suma_doc[doc_id] = suma_doc.get(doc_id, 0.0) + pts
+        n_preguntas_con_puntos += 1
+        if et.arquetipo in k_set:
+            por_arq.setdefault(et.arquetipo, []).append(pts)
+
+    completos = [d for d in suma_doc if con_puntos_doc[d] == total_pregs_doc[d] > 0]
+    totales_fuente = [suma_doc[d] for d in (completos or list(suma_doc))]
+    total = round(float(statistics.median(totales_fuente)), 2) if totales_fuente else None
+    por_arquetipo = {
+        k: round(float(statistics.median(vals)), 4) for k, vals in sorted(por_arq.items())
+    }
+    return {
+        "total": total,
+        "por_arquetipo": por_arquetipo,
+        "n_examenes_con_puntos": len(suma_doc),
+        "n_preguntas_con_puntos": n_preguntas_con_puntos,
+    }
+
+
 def construir_cfg_desde_etiquetas(
     config: Mapping,
     etiquetas: Sequence[Etiqueta],
@@ -1025,6 +1083,9 @@ def construir_cfg_desde_etiquetas(
         cfg_salida["restricciones"] = restricciones_out
     if grupos_out:
         cfg_salida["grupos"] = grupos_out
+    puntos_molde = derivar_puntos_molde(
+        items, [et for et, *_ in primera_pasada], molde_docs, k_set
+    )
     resumen_derivacion = {
         "n_examenes_molde": len(molde_docs),
         "examenes_molde": sorted(molde_docs),
@@ -1040,6 +1101,7 @@ def construir_cfg_desde_etiquetas(
         "niveles": {k: round(v, 4) for k, v in niveles_probs.items()},
         "restricciones": restricciones_out,
         "grupos": grupos_out,
+        "puntos_molde": puntos_molde,
     }
     return cfg_salida, resumen_derivacion
 
