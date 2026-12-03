@@ -88,6 +88,11 @@ def main(argv: list[str] | None = None) -> int:
     s_ver.add_argument("materia", help="id de la materia en trabajo/<id>/")
     s_ver.add_argument("--timeout", type=float, default=15.0, help="límite por ejercicio (s)")
     s_ver.add_argument("--id", dest="ids", action="append", help="solo verificar IDs indicados")
+    s_ver.add_argument(
+        "--archivo",
+        default=None,
+        help="archivo markdown alternativo a 08_banco.md (ej. 10_verificacion_guia.md)",
+    )
     s_arm = sub.add_parser("armar", help="arma simulacros y genera entregables")
     s_arm.add_argument("materia", help="id de la materia en trabajo/<id>/")
     s_arm.add_argument("--n", type=int, default=5, help="número de simulacros a generar")
@@ -267,18 +272,27 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  Grupo {g_nom}: base={g_info['p_base']:.3f}{ic_txt}{sens_txt}")
         return 0
     if a.cmd == "verificar":
-        ruta_banco = Path("trabajo") / a.materia / "08_banco.md"
-        if not ruta_banco.is_file():
-            print(f"Error: no existe {ruta_banco}", file=sys.stderr)
-            return 1
-        from analisis_profesor.banco import verificar_banco
+        from analisis_profesor.banco import resolver_ruta_verificacion, verificar_banco
 
-        res = verificar_banco(a.materia, timeout_s=a.timeout, ids=a.ids)
+        base = Path("trabajo") / a.materia
+        ruta_archivo, ruta_salida_json, _ = resolver_ruta_verificacion(base, a.archivo)
+        if not ruta_archivo.is_file():
+            print(f"Error: no existe {ruta_archivo}", file=sys.stderr)
+            return 1
+
+        res = verificar_banco(
+            a.materia,
+            timeout_s=a.timeout,
+            ids=a.ids,
+            ruta_banco=ruta_archivo if a.archivo else None,
+            ruta_salida=ruta_salida_json,
+        )
         for item in res["resultados"]:
             marca = {"ok": "OK", "manual": "MN", "fallo": "XX", "timeout": "TO"}[item["estado"]]
-            print(f"  [{marca}] {item['id']} ({item['arquetipo']}) -> {item['estado']}")
+            arq_txt = f" ({item['arquetipo']})" if item["arquetipo"] else ""
+            print(f"  [{marca}] {item['id']}{arq_txt} -> {item['estado']}")
         print(
-            f"Verificación completada en trabajo/{a.materia}/08_verificacion.json: "
+            f"Verificación completada en {ruta_salida_json}: "
             f"{res['verificados']}/{res['total']} verificados "
             f"({res['automaticos_ok']} automáticos OK, {res['manuales']} manuales, "
             f"{res['automaticos_fallidos']} fallidos)."

@@ -238,7 +238,7 @@ Datos de aceptación:
       *Acepta:* contra valores cerrados (Exp, Normal, Gamma, Beta, un LP de libro). La cobertura
       de `prob_mc` está entre 85 % y 95 % en 200 réplicas. Se puede importar desde un bloque
       ejecutado por `ap.py verificar`.
-- [ ] G.8 `ap.py verificar <id> --archivo 10_verificacion_guia.md`, para la guía completa (§11).
+- [x] G.8 `ap.py verificar <id> --archivo 10_verificacion_guia.md`, para la guía completa (§11).
 
 **Lote G3: ficha técnica y plan de estudio** (`plan.py`, `ficha.py`, `validacion_guia.py`)
 - [ ] G.4 `ap.py plan <id>` → `11_plan.json`.
