@@ -201,6 +201,10 @@ Datos de aceptación:
 - Estadística Matemática real: el dueño copia su `trabajo_estmat.zip` a `entrada/`. Las pruebas
   `@pytest.mark.real` lo usan con `materias/estmat/materia.toml`.
 
+**Tareas delicadas** (matemática o estadística no trivial; implementador Gemini High y revisor
+Claude Sonnet High): **G.4, G.7, H.2, H.5**. En el resto: implementador Gemini Medium o High,
+revisor Gemini Medium más CodeRabbit (`.agents/workflows/lote.md`).
+
 **Lote G1: el examen como lo anuncia el profe** (`modelo.py`, `armado.py`)
 - [x] G.1 `[restricciones]`: `obligatorios`, `al_menos_uno_de` y `puntos`. Los respetan la
       simulación, el sorteo balanceado y el armado, sin ajustes manuales.
