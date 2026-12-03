@@ -19,6 +19,35 @@ RASGOS_POR_DEFECTO: dict[str, tuple[float, int, int]] = {
     "casos": (0.4, 1, 4),
 }
 
+# Rasgos extra por perfil del Anexo A de PROTOCOLO.md (se suman a RASGOS_POR_DEFECTO)
+PERFILES_RASGOS: dict[str, dict[str, tuple[float, int, int]]] = {
+    "analisis": {
+        "epsilon_delta": (0.8, 0, 2),
+        "contraejemplo": (0.8, 0, 2),
+    },
+    "algebra": {
+        "abstraccion": (0.8, 0, 3),
+        "construccion": (0.8, 0, 2),
+    },
+    "probabilidad_estadistica": {
+        "soporte": (0.8, 0, 2),
+        "distribucion": (0.8, 0, 2),
+        "asintotico": (0.8, 0, 2),
+    },
+    "optimizacion": {
+        "modelado": (0.8, 0, 2),
+        "sensibilidad": (0.8, 0, 2),
+    },
+    "ecuaciones_diferenciales": {
+        "no_hiperbolico": (0.8, 0, 1),
+        "global": (0.8, 0, 1),
+    },
+    "computacional": {
+        "algoritmo": (0.8, 0, 2),
+        "complejidad": (0.8, 0, 2),
+    },
+}
+
 # Rubrica usada en `legacy/estudio_parciales/nucleo/dificultad.py` (SD-II)
 RASGOS_LEGACY_SD2: dict[str, tuple[float, int, int]] = {
     "pasos": (0.6, 1, 5),
@@ -246,6 +275,13 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
     elif ruta_json is not None:
         crudo = json.loads(ruta_json.read_text(encoding="utf-8"))
 
+    perfil = str(crudo.get("perfil", "")).strip()
+    if perfil and perfil not in PERFILES_RASGOS:
+        raise ValueError(
+            f"perfil desconocido en materia.toml: {perfil!r} "
+            f"(válidos: {sorted(PERFILES_RASGOS)})"
+        )
+
     rasgos_raw = crudo.get("rasgos") or {}
     if rasgos_raw:
         rasgos = {
@@ -254,6 +290,8 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
         }
     else:
         rasgos = dict(RASGOS_POR_DEFECTO)
+        if perfil:
+            rasgos.update(PERFILES_RASGOS[perfil])
 
     arquetipos_raw = crudo.get("arquetipos") or {}
     arquetipos = {
@@ -313,6 +351,7 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
         "nombre": str(crudo.get("nombre", "")),
         "profesor": str(crudo.get("profesor", "")),
         "semestre": str(crudo.get("semestre", "")),
+        "perfil": perfil,
         "objetivo": objetivo,
         "formato": formato,
         "arquetipos": arquetipos,
