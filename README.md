@@ -27,6 +27,11 @@ No hacen falta API keys. La IA del chat (Claude, ChatGPT, Gemini o Antigravity) 
 > dímelo al inicio. Al final dame `GUIA_PARCIAL.md`, `SIMULACROS.md`, `SOLUCIONES.md` y el zip de
 > `trabajo/`.
 
+Para que además haga la **guía completa del temario** (tipo libro, con teoría, ejemplos
+resueltos de examen, estrategia, examen simulado y formulario; PROTOCOLO §11), agrega al mensaje:
+*"y también la guía completa del temario en PDF"*. Si la materia ya tiene configuración aprobada
+en `materias/<id>/materia.toml` (p. ej. `estmat`), dilo: *"usa materias/estmat/materia.toml"*.
+
 Si el chat puede navegar pero no recibe archivos de código, basta con el enlace al protocolo:
 `https://raw.githubusercontent.com/romoruz/Analisis_profesor/main/PROTOCOLO.md`. El chat
 trabaja en "modo sin código" (Anexo C del protocolo): menos preciso, pero funciona.

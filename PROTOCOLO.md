@@ -5,7 +5,7 @@
 > transcribir, etiquetar y redactar. Los scripts de `ap.py` hacen las cuentas (similitud,
 > estadística, sorteo) para que sean reproducibles y no inventadas.
 
-Versión del protocolo: 7
+Versión del protocolo: 8
 
 ---
 
@@ -37,6 +37,9 @@ Pregunta en un solo mensaje, y solo lo que no puedas deducir del material:
 3. Si este semestre hay más o menos parciales que en los exámenes viejos (decide qué exámenes
    viejos sirven de "molde").
 4. Opcional: sus calificaciones por pregunta en los exámenes ya presentados.
+5. Qué anunció el profe sobre el examen: temas obligatorios, partes fijas (p. ej. "siempre hay
+   teoría") y puntos. Esto entra como restricción en `materia.toml [restricciones]` (§5.1), no
+   como ajuste manual del sorteo.
 
 Si el usuario dice "hazlo todo", no preguntes nada: usa supuestos razonables y anótalos en
 `supuestos.md`.
@@ -129,13 +132,33 @@ de dónde sale. Anótalo en `fuente` y `nivel` del paso 5. Busca sobre todo:
 
 ## 5. Arquetipos y etiquetas (tú)
 
-### 5.1 Arquetipos
+### 5.1 Arquetipos, grupos, restricciones y perfil
 
-Define de 6 a 12 **tipos de pregunta** para el parcial objetivo, con una letra cada uno, a
-partir del temario y de los ejercicios. Un arquetipo es "lo que se practica" (p. ej. "Método del
-potencial: U, equilibrios, estabilidad, retrato fase"), no un tema amplio. Escríbelos en
-`trabajo/<id>/materia.toml` (plantilla en `materias/_plantilla/materia.toml`) con sus minutos
-estimados.
+- **Si el kit trae `materias/<id>/materia.toml` para esta materia, o el usuario sube uno, úsalo
+  tal cual:** no inventes arquetipos nuevos. Así las probabilidades se pueden comparar entre
+  corridas y chats. Solo agrega un arquetipo si aparece material que ninguno cubre, y anótalo en
+  `supuestos.md`.
+- Si no existe, define de 6 a 14 **tipos de pregunta** a partir del temario y los ejercicios.
+  Un arquetipo es "lo que se practica" (p. ej. "Método del potencial: U, equilibrios,
+  estabilidad, retrato fase"), no un tema amplio. Escríbelos en `trabajo/<id>/materia.toml`
+  (plantilla en `materias/_plantilla/materia.toml`) con sus minutos estimados.
+- **Perfil de la materia** (`perfil` en `materia.toml`): elige el que corresponda del Anexo A
+  (`analisis`, `algebra`, `probabilidad_estadistica`, `optimizacion`, `ecuaciones_diferenciales`,
+  `computacional`). Fija la rúbrica de dificultad por defecto y los verificadores sugeridos.
+- **Unidades** (`[unidades]`, obligatorio): asigna cada arquetipo a una unidad del temario
+  (p. ej. `contraste = ["H", "I", "J", "K"]`). La p de un arquetipo depende de qué tan fino
+  partiste el temario. En cambio, las **preguntas esperadas por unidad** sí son comparables entre
+  corridas y chats, y la ficha las reporta.
+- **Grupos** (`[grupos]`): bloques del temario para los que importa la probabilidad de "al menos
+  una" (p. ej. `contraste = ["H", "I", "J", "K"]`).
+- **Restricciones** (`[restricciones]`): lo que el profe anunció o lo que se cumplió en todos
+  los moldes. Por ejemplo:
+  - `obligatorios = ["T"]`: parte de teoría siempre presente;
+  - `al_menos_uno_de = [["H", "I", "J", "K"]]`;
+  - `puntos = { T = 20 }`.
+
+  El modelo y el armado las respetan. **No alteres sorteos a mano**: si una restricción no se
+  puede expresar, dilo en `supuestos.md`.
 
 ### 5.2 Etiquetas
 
@@ -217,6 +240,9 @@ verificacion: |
 - Las variantes deben quedar a ±1 punto de dificultad del objetivo que reporta `07_modelo.json`
   para su arquetipo. Calcula sus rasgos con la misma rúbrica; no "declares" la dificultad.
 - Números limpios, pero no triviales.
+- **Todo valor numérico que des en un enunciado** (cuantiles, probabilidades, valores de una
+  función de distribución, límites de un intervalo exacto) se calcula con código, no de memoria.
+  Antes de armar, corre `python ap.py verificar-enunciados <id>`.
 
 Luego corre `python ap.py verificar <id>`. Ejecuta cada bloque `verificacion` en un
 subproceso con límite de tiempo y marca el ejercicio como verificado o no (`08_verificacion.json`).
@@ -237,41 +263,139 @@ exámenes "molde". Escribe:
 - `entregables/SOLUCIONES.md`: aparte;
 - `entregables/simulacros.tex`, y el `.pdf` si hay `pdflatex`.
 
-## 9. Guía del parcial (tú)
+## 9. Ficha técnica y guía del parcial
 
-Escribe `entregables/GUIA_PARCIAL.md` con `plantillas/GUIA_PARCIAL.md`. Toda cifra sale de los
-JSON de `trabajo/<id>/`, con el mismo nivel de intervalo que trae el JSON; no inventes números ni
-cambies el nivel de confianza. Secciones:
+Hay **dos productos**. La ficha técnica sale siempre. La guía completa del temario solo sale si el
+usuario la pide (§11).
 
-0. **Ficha de ejecución** (obligatoria, al inicio):
-   - versión del protocolo y modo (completo, reducido o sin código);
-   - pasos [script] ejecutados y pasos hechos a mano;
-   - archivos del zip usados y archivos ignorados.
+### 9.1 Ficha técnica [script + tú]
+
+```
+python ap.py ficha <id>
+```
+
+Escribe `entregables/FICHA_TECNICA.md` **solo con cifras de los JSON**: tú no copias números a
+mano. Contiene:
+
+1. **Formato esperado del examen:** partes, número de preguntas, puntos, minutos y lo obligatorio
+   (lo anunciado por el profe va en `materia.toml [restricciones]`, §5.1).
+2. **Tabla de temas:** probabilidad de que salga (con intervalo y rango de sensibilidad), puntos
+   esperados, nivel típico (casi copia, adaptación o nueva), dificultad media y evidencia (ids).
+3. **Grupos:** probabilidad de que salga *al menos una* pregunta de cada grupo definido en
+   `materia.toml` (p. ej. "contraste de hipótesis" = H, I, J, K).
+4. **Exámenes más probables:** las combinaciones de temas más frecuentes en la simulación.
+5. **Plan de cobertura (Pareto):** temas ordenados por puntos esperados por hora de estudio, con
+   el porcentaje acumulado de puntos cubiertos y las horas acumuladas. Ejemplo de lectura: "con
+   A, C y E cubres en promedio el 58 % de los puntos".
+6. **Ejercicios prioritarios por tema:** primero los que ya fueron fuente de una pregunta de
+   examen, luego sus casi copias y adaptaciones, y al final el resto de la tarea.
+7. **Tu desempeño** (solo si hay calificaciones): temas donde perdiste más puntos.
+
+Después escribe `entregables/GUIA_PARCIAL.md` (plantilla `plantillas/GUIA_PARCIAL.md`) con la
+interpretación. Toda cifra que cites sale de la ficha o de los JSON, con el mismo nivel de
+intervalo, y cada tema cita ids de `03_items.jsonl`. Secciones:
+
+0. **Ficha de ejecución:** versión del protocolo y modo; pasos [script] ejecutados y hechos a
+   mano; archivos usados e ignorados; ajustes manuales (si alteraste un sorteo, di cuál y por
+   qué).
 1. **Qué entra y qué supuse.**
-2. **Cómo examina este profe:**
-   - recicla o no, y de dónde (con los pares de similitud más fuertes);
-   - examen más fácil o más difícil que la tarea (delta con su intervalo);
-   - cuántas preguntas, cuántos minutos, si pone demostración.
-3. **Temas por probabilidad**, en tabla con intervalo y con la columna "evidencia" (ids de ítems
-   de examen o tarea de ese arquetipo). Ordénalos por el mínimo de sensibilidad ("lo más
-   seguro").
-4. **Lista de estudio literal:** ejercicios de tarea y de exámenes viejos que hay que saber hacer
-   tal cual, por la evidencia de reciclaje.
-5. **Plan de estudio** por días hasta la fecha del examen: material literal primero, después
-   simulacros con cronómetro.
-6. **Limitaciones:** n de exámenes, supuestos, que las etiquetas las puso una IA y que el modelo
-   predice tipos, no preguntas exactas.
+2. **Cómo examina este profe:** reciclaje (pares más fuertes), examen contra tarea (con su
+   intervalo y conclusión), formato.
+3. **Cómo estudiar con la ficha:** qué temas primero y por qué, según el plan de cobertura.
+4. **Lista de estudio literal.**
+5. **Plan de estudio** por días hasta la fecha del examen (o en días relativos), con técnicas de
+   eficacia comprobada (Dunlosky et al., 2013):
+   - **práctica de recuperación:** resolver sin ver la solución (ejercicios y simulacros), no
+     releer;
+   - **práctica espaciada:** cada tema vuelve al menos 2 veces, con días de separación;
+   - **práctica intercalada:** mezclar tipos de problema en una misma sesión una vez dominados
+     por separado. La evidencia es más débil, úsala como complemento.
+6. **Limitaciones.**
+
+Corre `python ap.py validar-guia <id>` al final. Si falla, corrige antes de entregar.
 
 ## 10. Entrega
 
-Dale al usuario los archivos de `entregables/`:
+Dale al usuario:
 
-- `GUIA_PARCIAL.md`
-- `SIMULACROS.md` (o el PDF)
-- `SOLUCIONES.md`
+- `FICHA_TECNICA.md` y `GUIA_PARCIAL.md`;
+- `SIMULACROS.md` (o el PDF) y `SOLUCIONES.md`;
+- un zip de `trabajo/<id>/` (sin `00_crudo/`), para auditar el análisis o retomarlo en otro chat.
 
-Dile que abra las soluciones solo después de hacer cada simulacro. Entrega también un zip de
-`trabajo/<id>/` (sin `00_crudo/`): sirve para auditar el análisis y para retomarlo en otro chat.
+Dile que abra las soluciones solo después de hacer cada simulacro. Al final ofrécele la **guía
+completa del temario** (§11) si no la pidió.
+
+## 11. Guía completa del temario (solo si el usuario la pide)
+
+Es un documento de estudio de principio a fin, tipo libro: teoría desde cero, ejemplos resueltos
+del nivel del examen, estrategia y examen simulado. Se escribe en LaTeX con
+`plantillas/guia_completa/guia.tex` (cajas de color ya definidas) y se compila a PDF. Lee
+`plantillas/guia_completa/ESTRUCTURA.md` antes de empezar.
+
+### 11.0 Consenso entre chats (opcional, recomendado)
+
+Si el usuario ya corrió el protocolo en otra IA y sube ese zip de `trabajo/`, corre
+`python ap.py consenso trabajo/<id> <otro_trabajo>`. La guía reporta las preguntas esperadas por
+unidad de cada corrida, su promedio y su diferencia como "incertidumbre de etiquetado". Donde
+las corridas discrepen, dilo.
+
+### 11.1 Estructura obligatoria
+
+0. **Antes de empezar:**
+   - cómo usar la guía;
+   - **la ficha técnica completa (§9.1) como primer capítulo**;
+   - cómo es el examen;
+   - mapa del curso (cómo se conectan los temas);
+   - caja de herramientas matemáticas previas.
+1. **Un capítulo por bloque del temario**, en el orden del curso. En cada sección, en este orden:
+   - Intuición;
+   - Definición precisa;
+   - Resultados, **con todas sus hipótesis**;
+   - Procedimiento paso a paso;
+   - Ejemplos resueltos, primero los que salieron en examen, con su id;
+   - Caja "En el examen": probabilidad del tema en la ficha, cómo aparece y ids de evidencia;
+   - Errores comunes;
+   - Conexión con otros temas.
+
+   Al final del capítulo, ejercicios propuestos con solución.
+2. **Estrategia para el examen:**
+   - protocolo para cualquier problema;
+   - diccionario "frase del enunciado → herramienta";
+   - mapa de decisión;
+   - checklist de lo que más se olvida;
+   - errores que más puntos cuestan;
+   - atajos;
+   - teoría tipo verdadero/falso y completar, si el profe pone Parte I;
+   - plan de los últimos días.
+3. **Examen final simulado**, con el formato de la ficha, y sus soluciones aparte.
+4. **Formulario y tablas** (las que el profe permite o da en el examen).
+
+### 11.2 Rigor (no negociable)
+
+- **Solo el temario del material.** Todo tema sale del temario, las láminas, las notas, las
+  tareas o los exámenes del zip. Puedes completar la teoría estándar de un tema que sí está en
+  el material (definiciones y teoremas de libro), pero no agregues temas nuevos.
+- **Fuente en cada ejemplo:** "(Parcial 1 2025, P2)" o "(Tarea, Bloque_2:19)"; si es tuyo,
+  "(propio)".
+- **Verificación con código:** cada ejemplo resuelto y cada ejercicio propuesto con resultado
+  calculable lleva un bloque de verificación en `10_verificacion_guia.md`, con el mismo formato
+  que `08_banco.md`. Corre `python ap.py verificar <id> --archivo 10_verificacion_guia.md`. Lo
+  que no se pueda verificar (demostraciones) se marca `manual` y lo relees.
+
+  Usa los ayudantes de `analisis_profesor.verificadores`: integrar a 1, momentos, EMV numérico,
+  Monte Carlo para probabilidades y cuantiles, programas lineales, EDO numéricas.
+- **Hipótesis completas:** en las cajas de Resultado escribe todas las hipótesis. Una afirmación
+  con una hipótesis faltante es exactamente lo que el profe pregunta en verdadero/falso.
+- **Notación del curso:** usa la notación y la parametrización del material (p. ej. tasa o media
+  en la exponencial) y decláralas en la portada.
+- **Compilación:** el PDF compila sin errores. Si no hay `pdflatex`, entrega el `.tex` y dilo.
+
+### 11.3 Cómo trabajar si es largo
+
+Escribe y verifica un capítulo a la vez y guárdalo en `entregables/guia_completa/cap_NN.tex`.
+Si el contexto o el tiempo no alcanzan, entrega los capítulos terminados y di en la ficha de
+ejecución cuáles faltan; el usuario puede pedir "continúa la guía" en otro chat subiendo el zip
+de `trabajo/`.
 
 ---
 
@@ -286,6 +410,10 @@ Dile que abra las soluciones solo después de hacer cada simulacro. Entrega tamb
   márcalos `tipo=otro` en el inventario, no los abras y anótalo en `supuestos.md`.
 - **No simules el protocolo.** Si no pudiste correr un paso [script], dilo en tu primer mensaje y
   en la ficha de ejecución; nunca presentes cifras como si vinieran de los scripts.
+- **No inventes fechas.** Si no sabes la fecha del examen, el plan va en días relativos
+  ("Día 1, Día 2..."). No fijes una fecha supuesta.
+- **No exageres.** Una coincidencia aproximada no "reproduce exactamente" nada; usa el lenguaje
+  de la conclusión que dan los JSON ("no concluyente", "distinguible de cero").
 - **No inventes material:** ni preguntas de examen, ni fechas, ni calificaciones. Si algo no está
   en el zip, es un supuesto y va en `supuestos.md`.
 - **Las cifras las dan los scripts.** En modo sin código, di explícitamente que son
@@ -298,9 +426,15 @@ Dile que abra las soluciones solo después de hacer cada simulacro. Entrega tamb
 
 ---
 
-## Anexo A: rúbrica de rasgos de dificultad (por defecto)
+## Anexo A: rúbrica de rasgos de dificultad y perfiles por área
 
-`materia.toml` puede redefinirla. Cada rasgo va de su base (no suma) a su máximo:
+Cada rasgo va de su base (no suma) a su máximo:
+
+Score = 10 · Σ peso·(x − base) / Σ peso·(máx − base).
+
+`materia.toml [rasgos]` puede redefinir la rúbrica completa.
+
+**Rúbrica base** (todas las áreas):
 
 | Rasgo | Peso | Base-máx | Ancla |
 |---|---|---|---|
@@ -313,7 +447,16 @@ Dile que abra las soluciones solo después de hacer cada simulacro. Entrega tamb
 | `computo` | 0.5 | 0-2 | 1 programar algo corto; 2 simulación o programa completo |
 | `casos` | 0.4 | 1-4 | Casos o regímenes a analizar |
 
-Score = 10 · Σ peso·(x − base) / Σ peso·(máx − base).
+**Rasgos extra por perfil** (se suman a la base; peso 0.8 y rango 0-2 salvo que se indique):
+
+| Perfil | Rasgos extra | Verificadores sugeridos |
+|---|---|---|
+| `analisis` | `epsilon_delta`, `contraejemplo` | sympy (límites, series), comprobación numérica |
+| `algebra` | `abstraccion` (0-3), `construccion` | sympy (matrices, polinomios) |
+| `probabilidad_estadistica` | `soporte` (soporte o región no trivial), `distribucion` (identificar o derivar la distribución), `asintotico` | integrar a 1, momentos, EMV numérico, Monte Carlo, `scipy.stats` |
+| `optimizacion` | `modelado` (plantear el modelo), `sensibilidad` | `scipy.optimize.linprog` y `minimize`, verificación de KKT |
+| `ecuaciones_diferenciales` | `no_hiperbolico` (0-1), `global` (0-1) | sympy (`dsolve`), integración numérica |
+| `computacional` | `algoritmo`, `complejidad` | ejecutar el código con casos de prueba |
 
 ## Anexo B: Bloom revisado y Webb DOK (resumen operativo)
 

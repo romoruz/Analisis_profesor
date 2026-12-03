@@ -1,0 +1,60 @@
+# Estadística Matemática (Otoño 2026). Arquetipos aprobados tras la corrida del 2026-11-30
+# (docs/pruebas_chat/estmat_2026-11-30.md). Un chat que analice esta materia los usa tal cual.
+id = "estmat"
+nombre = "Estadística Matemática"
+profesor = ""
+semestre = "Otoño 2026"
+perfil = "probabilidad_estadistica"
+
+[objetivo]
+parcial = "final"
+fecha = ""
+temas = []
+molde = ["P1_2022", "P1_2023", "P1_2025", "P1_2026", "P2_2025", "P2_2026"]
+ya_examinado_este_semestre = []
+
+[formato]
+preguntas = { "5" = 0.6, "6" = 0.4 }
+minutos = [120, 165]
+puntos_por_pregunta = []
+
+[arquetipos]
+T = ["Teoría: definiciones, opción múltiple, interpretación de conceptos (Parte I)", 20]
+A = ["Distribuciones muestrales y estadísticos de orden (chi2/t/F, X(r), rango/medio rango, transformación)", 30]
+B = ["Suficiencia: definición, factorización, familia exponencial, conjunta, refutar", 25]
+C = ["Estimación puntual: momentos y EMV (soporte dependiente, invarianza)", 30]
+D = ["Insesgamiento, ECM y consistencia", 25]
+E = ["CICR, información de Fisher, eficiencia, Rao-Blackwell y UMVUE", 35]
+F = ["IC por cantidad pivotal (exacto, menor longitud, asintótico/EMV, discreto por inversión)", 30]
+G = ["IC con datos normales/proporciones: una y dos muestras, varianzas, cociente, pareados, tamaño de muestra", 30]
+H = ["Contraste de hipótesis: planteamiento, errores tipo I/II, tamaño y potencia de una región dada", 25]
+I = ["Contraste de hipótesis: Neyman-Pearson, UMP, cociente monótono", 30]
+J = ["Contraste de hipótesis: cociente de verosimilitudes generalizado (LRT) y Wilks", 35]
+K = ["Contraste de hipótesis con datos: pruebas z/t/F/proporciones, p-value, n para beta", 30]
+
+[unidades]
+teoria = ["T"]
+muestreo_suficiencia = ["A", "B"]
+estimacion_puntual = ["C", "D"]
+cicr_rao_blackwell = ["E"]
+intervalos = ["F", "G"]
+contraste = ["H", "I", "J", "K"]
+
+[grupos]
+estimacion_puntual = ["B", "C", "D", "E"]
+intervalos = ["F", "G"]
+contraste = ["H", "I", "J", "K"]
+
+[restricciones]
+# Anunciado por el profe: 1-2 preguntas obligatorias de contraste y parte de teoría.
+obligatorios = ["T"]
+al_menos_uno_de = [["H", "I", "J", "K"]]
+puntos = { T = 20 }
+
+[rasgos]
+
+[modelo]
+semilla = 2026
+beta = 6
+suavizado = 0.3
+rho = 0.6

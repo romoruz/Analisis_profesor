@@ -1,0 +1,206 @@
+{
+ "materia": "estmat",
+ "examen": "final Otoño 2026",
+ "fecha_emision": "2026-12-01",
+ "protocolo": 7,
+ "nota": "Predicción congelada ANTES del examen. No se edita. Al tener el examen real, se registra en evaluacion_final.json y se puntúa con `ap.py evaluar` (tarea H.4).",
+ "corridas": {
+  "claude": {
+   "modelo": "Claude Opus 5.5 (razonamiento medio)",
+   "arquetipos": {
+    "T": "Teoría: definiciones, opción múltiple, interpretación de conceptos (Parte I)",
+    "A": "Distribuciones muestrales y estadísticos de orden (chi2/t/F, X(r), rango/medio rango, transformación)",
+    "B": "Suficiencia: definición, factorización, familia exponencial, conjunta, refutar",
+    "C": "Estimación puntual: momentos y EMV (soporte dependiente, invarianza)",
+    "D": "Insesgamiento, ECM y consistencia",
+    "E": "CICR, información de Fisher, eficiencia, Rao-Blackwell y UMVUE",
+    "F": "IC por cantidad pivotal (exacto, menor longitud, asintótico/EMV, discreto por inversión)",
+    "G": "IC con datos normales/proporciones: una y dos muestras, varianzas, cociente, pareados, tamaño de muestra",
+    "H": "Contraste de hipótesis: planteamiento, errores tipo I/II, tamaño y potencia de una región dada",
+    "I": "Contraste de hipótesis: Neyman-Pearson, UMP, cociente monótono",
+    "J": "Contraste de hipótesis: cociente de verosimilitudes generalizado (LRT) y Wilks",
+    "K": "Contraste de hipótesis con datos: pruebas z/t/F/proporciones, p-value, n para beta"
+   },
+   "p_base": {
+    "T": 0.51,
+    "A": 0.462,
+    "B": 0.477,
+    "C": 0.561,
+    "D": 0.372,
+    "E": 0.516,
+    "F": 0.472,
+    "G": 0.471,
+    "H": 0.354,
+    "I": 0.313,
+    "J": 0.247,
+    "K": 0.38
+   },
+   "p_min": {
+    "T": 0.383,
+    "A": 0.408,
+    "B": 0.443,
+    "C": 0.48,
+    "D": 0.338,
+    "E": 0.405,
+    "F": 0.433,
+    "G": 0.425,
+    "H": 0.312,
+    "I": 0.248,
+    "J": 0.184,
+    "K": 0.318
+   },
+   "p_max": {
+    "T": 0.595,
+    "A": 0.532,
+    "B": 0.506,
+    "C": 0.626,
+    "D": 0.415,
+    "E": 0.641,
+    "F": 0.517,
+    "G": 0.542,
+    "H": 0.4,
+    "I": 0.378,
+    "J": 0.306,
+    "K": 0.457
+   }
+  },
+  "gemini": {
+   "modelo": "Gemini (modo tarea)",
+   "arquetipos": {
+    "A": "Parte teórica y conceptual: definiciones, propiedades de suficiencia/invarianza/UMVUE, interpretación de IC y errores Tipo I/II",
+    "B": "Suficiencia y familia exponencial: demostración por definición condicional, teorema de factorización de Neyman y suficiencia conjunta/minimal",
+    "C": "Estimación puntual (Momentos y EMV), corrección de sesgo, ECM y consistencia (incluyendo soporte dependiente del parámetro)",
+    "D": "Cota Inferior de Cramér-Rao (CICR), información de Fisher, eficiencia, Teorema de Rao-Blackwell y UMVUE",
+    "E": "Intervalos de confianza por método pivotal (exactos y de longitud mínima), inversión de estadístico suficiente y pivotales asintóticas (Wilson/Wald/TCL)",
+    "F": "Intervalos de confianza para poblaciones Normales (1 y 2 muestras independientes o pareadas: diferencia de medias y cociente de varianzas F)",
+    "G": "Contraste de hipótesis: planteamiento, errores Tipo I y II, función potencia, Lema de Neyman-Pearson y pruebas UMP (cociente monótono)",
+    "H": "Cociente de verosimilitudes generalizado (LRT), Teorema de Wilks, pruebas Z/t/F/proporciones, dualidad con IC y valor p"
+   },
+   "p_base": {
+    "A": 0.705,
+    "B": 0.913,
+    "C": 0.886,
+    "D": 0.734,
+    "E": 0.776,
+    "F": 0.655,
+    "G": 0.715,
+    "H": 0.617
+   },
+   "p_min": {
+    "A": 0.614,
+    "B": 0.898,
+    "C": 0.849,
+    "D": 0.644,
+    "E": 0.755,
+    "F": 0.604,
+    "G": 0.65,
+    "H": 0.496
+   },
+   "p_max": {
+    "A": 0.791,
+    "B": 0.937,
+    "C": 0.916,
+    "D": 0.814,
+    "E": 0.808,
+    "F": 0.691,
+    "G": 0.79,
+    "H": 0.68
+   }
+  }
+ },
+ "mapa_unidades": {
+  "claude": {
+   "teoria": [
+    "T"
+   ],
+   "muestreo_suficiencia": [
+    "A",
+    "B"
+   ],
+   "estimacion_puntual": [
+    "C",
+    "D"
+   ],
+   "cicr_rao_blackwell": [
+    "E"
+   ],
+   "intervalos": [
+    "F",
+    "G"
+   ],
+   "contraste": [
+    "H",
+    "I",
+    "J",
+    "K"
+   ]
+  },
+  "gemini": {
+   "teoria": [
+    "A"
+   ],
+   "muestreo_suficiencia": [
+    "B"
+   ],
+   "estimacion_puntual": [
+    "C"
+   ],
+   "cicr_rao_blackwell": [
+    "D"
+   ],
+   "intervalos": [
+    "E",
+    "F"
+   ],
+   "contraste": [
+    "G",
+    "H"
+   ]
+  }
+ },
+ "preguntas_esperadas_por_unidad": {
+  "teoria": {
+   "claude": 0.51,
+   "gemini": 0.705,
+   "media": 0.607,
+   "diferencia": 0.195
+  },
+  "muestreo_suficiencia": {
+   "claude": 0.939,
+   "gemini": 0.913,
+   "media": 0.926,
+   "diferencia": 0.026
+  },
+  "estimacion_puntual": {
+   "claude": 0.933,
+   "gemini": 0.886,
+   "media": 0.909,
+   "diferencia": 0.047
+  },
+  "cicr_rao_blackwell": {
+   "claude": 0.516,
+   "gemini": 0.734,
+   "media": 0.625,
+   "diferencia": 0.218
+  },
+  "intervalos": {
+   "claude": 0.943,
+   "gemini": 1.431,
+   "media": 1.187,
+   "diferencia": 0.488
+  },
+  "contraste": {
+   "claude": 1.294,
+   "gemini": 1.332,
+   "media": 1.313,
+   "diferencia": 0.038
+  }
+ },
+ "afirmaciones_verificables": [
+  "Habrá al menos una pregunta de contraste de hipótesis (profe: 1-2 obligatorias). Esperadas: 1.29 (Claude) y 1.33 (Gemini).",
+  "Habrá Parte I de teoría (salió en los 6 parciales).",
+  "Habrá al menos una pregunta de Rao-Blackwell/UMVUE sobre N(theta,1) o Poisson (reciclada en 4 de 6 parciales).",
+  "Al menos una pregunta será casi copia o adaptación de un ejercicio de tarea o de un examen previo (0.77 a 0.97 de las preguntas históricas según la corrida).",
+  "La dificultad media por pregunta del final será mayor que la media de la tarea (diferencia histórica +0.68 a +0.69, p < 0.01)."
+ ]
+}

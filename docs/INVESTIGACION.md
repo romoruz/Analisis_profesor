@@ -164,3 +164,45 @@ proyecto.
   tipos con intervalos anchos. El backtesting dirá cuánto vale.
 - Clasificar Bloom con un modelo de GitHub en matemáticas en español: fuera de dominio.
 - TRI, conformal o ji-cuadrada con estos tamaños de muestra.
+
+## 5. Actualización (2026-12-01): consistencia entre IAs, verificación y estudio
+
+**Varias IAs como anotadores (tarea H.2)**
+- AI-CROWD ([arXiv:2603.06197](https://arxiv.org/pdf/2603.06197)): el acuerdo entre un ensamble
+  de LLMs señala etiquetas confiables; el desacuerdo señala ítems ambiguos o sesgos.
+- Ensambles para etiquetado ([arXiv:2501.08413](https://arxiv.org/abs/2501.08413v2)) y
+  detección de errores de etiqueta con ensambles
+  ([arXiv:2410.18889](https://arxiv.org/pdf/2410.18889)).
+- Advertencia ([arXiv:2611.13595](https://arxiv.org/pdf/2611.13595)): los LLM comparten datos de
+  entrenamiento, así que sus errores no son independientes y la agregación ingenua sobreestima la
+  confiabilidad. Por eso `consenso` reporta el acuerdo como cota superior.
+
+**Problemas generados con verificación ejecutable (tarea H.3 y G.7)**
+- Arrows of Math Reasoning ([arXiv:2508.18824](https://arxiv.org/html/2508.18824v1)): en corpus
+  de problemas sintetizados por LLM, alrededor de 40 % de soluciones erróneas al muestrear. Eso
+  justifica verificar todo con código, incluidos los números que se dan en el enunciado.
+- SymCode ([arXiv:2510.25975](https://arxiv.org/abs/2510.25975v1)) y generación sobre
+  representaciones simbólicas ([arXiv:2602.19187](https://arxiv.org/html/2602.19187)): resolver y
+  generar vía código sympy verificable.
+
+**Evaluar predicciones con pocos exámenes (tareas H.4 y H.5)**
+- Descomposición del Brier y su sesgo con muestras chicas (Ferro y Fricker), y CORP con
+  regresión isotónica y bandas de incertidumbre
+  ([arXiv:2008.03033](https://arxiv.org/pdf/2008.03033v1.pdf)). Con pocos eventos los diagramas
+  de confiabilidad son inestables, así que se reportan Brier y log score contra líneas base, no
+  curvas de calibración.
+
+**Cómo estudiar (tarea H.6)**
+- Dunlosky et al. (2013), *Improving students' learning with effective learning techniques*
+  ([Psychological Science in the Public Interest](https://www.psychologicalscience.org/journals/pspi/1529100612453266/)):
+  la práctica de recuperación (practice testing) y la práctica espaciada tienen utilidad alta; la
+  intercalada, moderada. Releer y subrayar, baja.
+
+**Lo que dicen estudiantes y foros**
+- Con el mismo profesor, los exámenes previos sí ayudan a anticipar temas
+  ([SFU Library](https://www.lib.sfu.ca/node/28829)), y hay reportes de reciclaje literal
+  ([Physics Forums](https://www.physicsforums.com/threads/what-are-effective-ways-to-predict-exam-questions-from-class-lectures.1010542),
+  [The Student Room](https://www.thestudentroom.co.uk/revision/can-you-predict-exam-questions)).
+- Las guías de "predicted papers" advierten que predicen estructura y temas, no preguntas exactas
+  ([Save My Exams](https://www.savemyexams.com/learning-hub/exam-guides/are-predicted-papers-accurate/)),
+  igual que este proyecto.

@@ -1,15 +1,18 @@
-# Configuración de una materia. El agente la copia a trabajo/<id>/materia.toml y la llena (PROTOCOLO §5).
+# Configuración de una materia. Si existe materias/<id>/materia.toml aprobado, se usa tal cual
+# (PROTOCOLO §5.1); si no, el agente copia esta plantilla a trabajo/<id>/materia.toml.
 id = "plantilla"
 nombre = "Nombre de la materia"
 profesor = "Apellido"
-semestre = "2026-II"
+semestre = "Otoño 2026"          # "2026-II", "Otoño 2026", "Primavera 2027"
+perfil = "probabilidad_estadistica"  # analisis | algebra | probabilidad_estadistica | optimizacion
+                                     # | ecuaciones_diferenciales | computacional (Anexo A)
 
 [objetivo]
-parcial = "P2"
+parcial = "P2"                   # "P1", "P2", "P3", "final"
 fecha = ""                       # AAAA-MM-DD
-# inicio_semestre = ""           # opcional (AAAA-MM-DD); si falta se usa `semestre`
+# inicio_semestre = ""           # opcional (AAAA-MM-DD)
 temas = []                       # ["4.3", "4.4"]; vacío = se deduce del molde
-molde = []                       # ids de exámenes viejos del MISMO parcial, p. ej. ["P2_2020-04-29"]
+molde = []                       # ids de exámenes viejos del MISMO parcial (o parciales, si es final)
 ya_examinado_este_semestre = []  # arquetipos que ya salieron (se castigan con rho)
 
 [formato]                        # se deduce de los exámenes molde si se deja vacío
@@ -21,7 +24,21 @@ puntos_por_pregunta = []
 [arquetipos]
 # A = ["Método del potencial: U, equilibrios, estabilidad, retrato fase", 25]
 
-# Rúbrica: nombre = [peso, base, máximo]. Si se omite, se usa la del Anexo A de PROTOCOLO.md.
+# Unidades del temario (obligatorio): unidad = [arquetipos]. Hace comparables las corridas.
+[unidades]
+# contraste = ["H", "I", "J", "K"]
+
+# Bloques para los que importa la probabilidad de "al menos una" pregunta
+[grupos]
+# contraste = ["H", "I", "J", "K"]
+
+# Lo que anunció el profe o se cumplió en todos los moldes; el modelo y el armado lo respetan
+[restricciones]
+# obligatorios = ["T"]
+# al_menos_uno_de = [["H", "I", "J", "K"]]
+# puntos = { T = 20 }
+
+# Rúbrica propia: nombre = [peso, base, máximo]. Si se omite, base del Anexo A + extras del perfil.
 [rasgos]
 
 [modelo]                         # hiperparámetros; casi nunca hay que tocarlos
