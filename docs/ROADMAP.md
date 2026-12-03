@@ -222,7 +222,7 @@ Datos de aceptación:
       *Acepta:* SD-II queda en 4 × 2.5; estmat queda con T = 20 y total 100.
 
 **Lote G2: rigor por área** (`config.py`, `verificadores.py`, `banco.py`)
-- [ ] G.6 Perfiles del Anexo A: `perfil` agrega sus rasgos extra a la rúbrica base, y
+- [x] G.6 Perfiles del Anexo A: `perfil` agrega sus rasgos extra a la rúbrica base, y
       `plantilla-etiquetas` incluye sus columnas.
       *Acepta:* `probabilidad_estadistica` agrega `soporte`, `distribucion` y `asintotico`; un
       `[rasgos]` explícito anula el perfil; SD-II no cambia.
