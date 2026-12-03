@@ -289,6 +289,17 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
     modelo["suavizado"] = float(modelo["suavizado"])
     modelo["rho"] = float(modelo["rho"])
 
+    rest_raw = crudo.get("restricciones") or {}
+    al_menos_raw = rest_raw.get("al_menos_uno_de") or []
+    restricciones = {
+        "obligatorios": [str(k) for k in rest_raw.get("obligatorios", [])],
+        "al_menos_uno_de": [
+            [str(k) for k in (grp if isinstance(grp, (list, tuple)) else [grp])]
+            for grp in al_menos_raw
+        ],
+        "puntos": {str(k): float(v) for k, v in (rest_raw.get("puntos") or {}).items()},
+    }
+
     return {
         "id": str(crudo.get("id", "")),
         "nombre": str(crudo.get("nombre", "")),
@@ -299,4 +310,5 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
         "arquetipos": arquetipos,
         "rasgos": rasgos,
         "modelo": modelo,
+        "restricciones": restricciones,
     }

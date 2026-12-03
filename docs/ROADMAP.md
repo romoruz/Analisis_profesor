@@ -202,7 +202,7 @@ Datos de aceptación:
   `@pytest.mark.real` lo usan con `materias/estmat/materia.toml`.
 
 **Lote G1: el examen como lo anuncia el profe** (`modelo.py`, `armado.py`)
-- [ ] G.1 `[restricciones]`: `obligatorios`, `al_menos_uno_de` y `puntos`. Los respetan la
+- [x] G.1 `[restricciones]`: `obligatorios`, `al_menos_uno_de` y `puntos`. Los respetan la
       simulación, el sorteo balanceado y el armado, sin ajustes manuales.
       *Acepta:* con `materias/estmat/materia.toml`, el 100 % de los exámenes simulados trae T y al
       menos una de H-K; los 5 simulacros también. SD-II sin `[restricciones]` reproduce legacy

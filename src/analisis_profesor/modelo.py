@@ -163,6 +163,34 @@ def _preparar_contexto_simulacion(
         np_probs = [val / suma_np for val in p["Np"]]
 
     dem_cfg = cfg.get("demostracion", {})
+    rest_cfg = cfg.get("restricciones") or {}
+    obligatorios_idx: list[int] = []
+    vistos_ob: set[int] = set()
+    for k in rest_cfg.get("obligatorios", []):
+        if k not in k_lista:
+            raise ValueError(f"Arquetipo obligatorio desconocido en restricciones: {k!r}")
+        j = k_lista.index(k)
+        if j not in vistos_ob:
+            vistos_ob.add(j)
+            obligatorios_idx.append(j)
+
+    al_menos_uno_idx: list[set[int]] = []
+    for grp in rest_cfg.get("al_menos_uno_de", []):
+        if not grp:
+            raise ValueError("Grupo vacío en restricciones.al_menos_uno_de")
+        indices_grp = {k_lista.index(k) for k in grp if k in k_lista}
+        if not indices_grp:
+            raise ValueError(
+                f"Ningún arquetipo del grupo {grp!r} en al_menos_uno_de existe en [arquetipos]"
+            )
+        al_menos_uno_idx.append(indices_grp)
+
+    max_nv = max((int(v) for v in p["Nv"]), default=0)
+    if obligatorios_idx and len(obligatorios_idx) > max_nv:
+        raise ValueError(
+            f"Hay {len(obligatorios_idx)} obligatorios en restricciones, pero N máximo es {max_nv}."
+        )
+
     return {
         "p": p,
         "K": k_lista,
@@ -177,6 +205,8 @@ def _preparar_contexto_simulacion(
         "dem": p["dem"],
         "beta_dem": dem_cfg.get("beta"),
         "pi_molde": cfg["pi_molde"],
+        "obligatorios_idx": obligatorios_idx,
+        "al_menos_uno_idx": al_menos_uno_idx,
         "usar_np": usar_np,
     }
 
@@ -206,7 +236,9 @@ def _intentar_examen_bajo_theta(
     una_dem = ctx["una_dem"]
 
     n_preg = int(rng.choice(p["Nv"], p=ctx["np_probs"]))
-    elig: list[int] = []
+    elig: list[int] = list(ctx["obligatorios_idx"])
+    if len(elig) > n_preg:
+        return None, 0.0
     if dem_indices:
         u_dem = rng.random()
         q_usado = float(rng.beta(*ctx["beta_dem"])) if q_dem_fijo is None else q_dem_fijo
@@ -215,16 +247,20 @@ def _intentar_examen_bajo_theta(
         q_usado = 0.0
         tiene_dem = False
 
-    if tiene_dem:
-        th = th_n if rng.random() < p_mol else th_m
-        if usar_np:
-            w = th[dem_indices]
-            w_norm = w / w.sum()
-        else:
-            w = [th[idx] for idx in dem_indices]
-            sw = sum(w)
-            w_norm = [v / sw for v in w]
-        elig.append(dem_indices[int(rng.choice(len(w), p=w_norm))])
+    if tiene_dem and not (una_dem and any(e in dem_indices for e in elig)):
+        dem_candidatos = (
+            dem_indices if not elig else [d for d in dem_indices if d not in elig]
+        )
+        if dem_candidatos:
+            th = th_n if rng.random() < p_mol else th_m
+            if usar_np:
+                w = th[dem_candidatos]
+                w_norm = w / w.sum()
+            else:
+                w = [th[idx] for idx in dem_candidatos]
+                sw = sum(w)
+                w_norm = [v / sw for v in w]
+            elig.append(dem_candidatos[int(rng.choice(len(w), p=w_norm))])
 
     intentos = 0
     while len(elig) < n_preg and intentos < 100:
@@ -241,6 +277,10 @@ def _intentar_examen_bajo_theta(
 
     tiempo_total = float(p["T"][elig].sum()) if usar_np else sum(p["T"][j] for j in elig)
     if not (ctx["lo"] <= tiempo_total <= ctx["hi"]):
+        return None, q_usado
+
+    al_menos_uno = ctx["al_menos_uno_idx"]
+    if al_menos_uno and not all(any(j in grp for j in elig) for grp in al_menos_uno):
         return None, q_usado
 
     cob = ctx["cob"]
@@ -820,6 +860,30 @@ def construir_cfg_desde_etiquetas(
     mins = formato.get("minutos") or [75.0, 100.0]
     ventana = (float(mins[0]), float(mins[-1]))
     modelo_cfg = config.get("modelo", {})
+    rest_cfg = config.get("restricciones") or {}
+    ob_cfg = [str(k) for k in rest_cfg.get("obligatorios", [])]
+    ob_malos = [k for k in ob_cfg if k not in k_set]
+    if ob_malos:
+        raise ValueError(f"Arquetipos obligatorios desconocidos en restricciones: {ob_malos}")
+
+    al_cfg: list[list[str]] = []
+    for grp in rest_cfg.get("al_menos_uno_de", []):
+        grp_str = [str(k) for k in grp]
+        if not grp_str:
+            raise ValueError("Grupo vacío en restricciones.al_menos_uno_de")
+        validos_grp = [k for k in grp_str if k in k_set]
+        if not validos_grp:
+            raise ValueError(
+                f"Ningún arquetipo del grupo {grp_str!r} en al_menos_uno_de existe en [arquetipos]"
+            )
+        al_cfg.append(validos_grp)
+
+    pts_cfg = {str(k): float(v) for k, v in (rest_cfg.get("puntos") or {}).items()}
+    restricciones_out = {
+        "obligatorios": ob_cfg,
+        "al_menos_uno_de": al_cfg,
+        "puntos": pts_cfg,
+    }
 
     cfg_salida = {
         "arquetipos": {k: (arquetipos_cfg[k][0], arquetipos_cfg[k][1]) for k in arquetipos_cfg},
@@ -834,6 +898,8 @@ def construir_cfg_desde_etiquetas(
         "beta": float(modelo_cfg.get("beta", 6.0)),
         "suavizado": float(modelo_cfg.get("suavizado", 0.3)),
     }
+    if ob_cfg or al_cfg or pts_cfg:
+        cfg_salida["restricciones"] = restricciones_out
     resumen_derivacion = {
         "n_examenes_molde": len(molde_docs),
         "examenes_molde": sorted(molde_docs),
@@ -847,6 +913,7 @@ def construir_cfg_desde_etiquetas(
         "pi_molde": list(pi_molde),
         "demostracion": {"arquetipos": dem_arqs, "beta": list(beta_dem)},
         "niveles": {k: round(v, 4) for k, v in niveles_probs.items()},
+        "restricciones": restricciones_out,
     }
     return cfg_salida, resumen_derivacion
 
@@ -896,7 +963,9 @@ def calcular_modelo(
 
     niveles_prob = derivacion["niveles"]
     niv_keys = list(niveles_prob)
-    niv_vals = list(niveles_prob.values())
+    niv_raw = list(niveles_prob.values())
+    s_niv = sum(niv_raw)
+    niv_vals = [v / s_niv for v in niv_raw] if s_niv > 0 else niv_raw
 
     def _decorar(_k: str, rng) -> dict:
         return {"nivel": str(rng.choice(niv_keys, p=niv_vals))}

@@ -174,6 +174,10 @@ def armar_simulacros(
     meta = _calcular_meta_dificultad(cfg_materia, dif, objetivos, n_preg_ref)
 
     puntos_cfg = [float(x) for x in cfg_materia["formato"].get("puntos_por_pregunta", [])]
+    rest_puntos = {
+        str(k): float(v)
+        for k, v in (cfg_materia.get("restricciones", {}).get("puntos") or {}).items()
+    }
     rng = _crear_rng_armado(semilla, usar_numpy=usar_numpy)
     usados: set[str] = set()
     familias: set[str] = set()
@@ -220,14 +224,35 @@ def armar_simulacros(
             usados.add(cand.ej.id)
             familias.add(cand.ej.familia_efectiva)
 
-        preguntas_out: list[dict] = []
-        for idx, cand in enumerate(mejor):
-            obj_k = objetivos.get(cand.ej.arquetipo, 0.0)
-            pts = (
+        if rest_puntos:
+            total_obj = (
+                sum(puntos_cfg)
+                if len(puntos_cfg) == len(mejor)
+                else (100.0 if max(rest_puntos.values()) > 10.0 else 10.0)
+            )
+            pts_lista = [
+                round(rest_puntos[c.ej.arquetipo], 2) if c.ej.arquetipo in rest_puntos else 0.0
+                for c in mejor
+            ]
+            libres = [i for i, c in enumerate(mejor) if c.ej.arquetipo not in rest_puntos]
+            if libres:
+                resto = total_obj - sum(pts_lista)
+                base_libre = round(resto / len(libres), 2)
+                for idx_l in libres[:-1]:
+                    pts_lista[idx_l] = base_libre
+                pts_lista[libres[-1]] = round(resto - base_libre * (len(libres) - 1), 2)
+        else:
+            pts_lista = [
                 puntos_cfg[idx]
                 if idx < len(puntos_cfg)
                 else round(10.0 / max(1, len(mejor)), 2)
-            )
+                for idx in range(len(mejor))
+            ]
+
+        preguntas_out: list[dict] = []
+        for idx, cand in enumerate(mejor):
+            obj_k = objetivos.get(cand.ej.arquetipo, 0.0)
+            pts = pts_lista[idx]
             preguntas_out.append(
                 {
                     "id": cand.ej.id,
@@ -249,6 +274,7 @@ def armar_simulacros(
                 "numero": num,
                 "semilla": semilla,
                 "minutos": int(sorteo["minutos"]),
+                "puntos_total": round(sum(q["puntos"] for q in preguntas_out), 2),
                 "dificultad_total": round(sum(c.score for c in mejor), 2),
                 "preguntas": preguntas_out,
             }
