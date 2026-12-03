@@ -250,6 +250,18 @@ def main(argv: list[str] | None = None) -> int:
                 f"IC 5-95=[{p_item['p_q05']:.3f}, {p_item['p_q95']:.3f}] "
                 f"sens=[{p_item['p_min_sensibilidad']:.3f}, {p_item['p_max_sensibilidad']:.3f}]"
             )
+        for g_nom, g_info in res.get("p_grupos", {}).items():
+            ic_txt = (
+                f" IC 5-95=[{g_info['p_q05']:.3f}, {g_info['p_q95']:.3f}]"
+                if "p_q05" in g_info
+                else ""
+            )
+            sens_txt = (
+                f" sens=[{g_info['p_min']:.3f}, {g_info['p_max']:.3f}]"
+                if "p_min" in g_info
+                else ""
+            )
+            print(f"  Grupo {g_nom}: base={g_info['p_base']:.3f}{ic_txt}{sens_txt}")
         return 0
     if a.cmd == "verificar":
         ruta_banco = Path("trabajo") / a.materia / "08_banco.md"

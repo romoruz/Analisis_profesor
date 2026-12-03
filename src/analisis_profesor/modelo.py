@@ -292,26 +292,68 @@ def _intentar_examen_bajo_theta(
     return elig, q_usado
 
 
-def _simular_bloques_theta(
+def _resolver_grupos(
+    cfg: Mapping, k_lista: Sequence[str]
+) -> tuple[list[str], list[list[str]], list[set[int]]]:
+    grupos_raw = cfg.get("grupos") or {}
+    k_idx = {k: i for i, k in enumerate(k_lista)}
+    nombres: list[str] = []
+    arqs_por_grupo: list[list[str]] = []
+    indices: list[set[int]] = []
+    for nom, lista in grupos_raw.items():
+        arqs = [str(k) for k in lista if str(k) in k_idx]
+        if not arqs:
+            continue
+        nombres.append(str(nom))
+        arqs_por_grupo.append(arqs)
+        indices.append({k_idx[k] for k in arqs})
+    return nombres, arqs_por_grupo, indices
+
+
+def _cuantiles_muestras(
+    muestras: Sequence[Sequence[float]], n_cols: int, *, usar_np: bool
+) -> tuple[list[float], list[float], list[float]]:
+    if usar_np:
+        arr = np.asarray(muestras, dtype=float)
+        return (
+            [float(v) for v in np.quantile(arr, 0.05, axis=0)],
+            [float(v) for v in np.quantile(arr, 0.95, axis=0)],
+            [float(v) for v in arr.mean(axis=0)],
+        )
+    q05 = [
+        _cuantil_lineal(sorted(fila[j] for fila in muestras), 0.05) for j in range(n_cols)
+    ]
+    q95 = [
+        _cuantil_lineal(sorted(fila[j] for fila in muestras), 0.95) for j in range(n_cols)
+    ]
+    medias = [sum(fila[j] for fila in muestras) / len(muestras) for j in range(n_cols)]
+    return q05, q95, medias
+
+
+def _simular_bloques_y_grupos(
     cfg: Mapping,
     n_bloques: int,
     tam_bloque: int,
     rng,
     *,
+    grupos_idx: Sequence[set[int]] = (),
     usar_numpy: bool | None = None,
-) -> list[list[float]]:
+) -> tuple[list[list[float]], list[list[float]]]:
     """Calcula frecuencias condicionales por bloque `(th_m, th_n, p_mol, q_dem)` con rechazo.
 
     Cada bloque se inicia aceptando conjuntamente `(theta, q_dem, E_1)` mediante el mismo
     rechazo que `simula` (para muestrear `theta` desde la posterior condicionada a la
     aceptación de la ventana temporal) y completa `tam_bloque` exámenes aceptados bajo ese
-    `theta` fijo. Esto evita el sesgo de reemplazo/sin ventana que difería > 0.03 de `p_base`.
+    `theta` fijo. Si `grupos_idx` no está vacío, acumula también la frecuencia por bloque de
+    que aparezca al menos un arquetipo de cada grupo sobre los mismos exámenes aceptados.
     """
     usar_np = usar_numpy is not False and np is not None and not isinstance(rng, _RngPuro)
     ctx = _preparar_contexto_simulacion(cfg, usar_np=usar_np)
     m = len(ctx["K"])
+    n_g = len(grupos_idx)
     max_intentos = max(tam_bloque * 200, 1000)
     frecuencias: list[list[float]] = []
+    frecuencias_g: list[list[float]] = []
 
     for _ in range(n_bloques):
         elig_1: list[int] | None = None
@@ -322,6 +364,7 @@ def _simular_bloques_theta(
         conteo = [0] * m
         for j in elig_1:
             conteo[j] += 1
+        conteo_g = [1 if any(j in gset for j in elig_1) else 0 for gset in grupos_idx]
         aceptados = 1
         intentos = 0
         while aceptados < tam_bloque and intentos < max_intentos:
@@ -333,8 +376,68 @@ def _simular_bloques_theta(
                 aceptados += 1
                 for j in elig:
                     conteo[j] += 1
+                for gi, gset in enumerate(grupos_idx):
+                    if any(j in gset for j in elig):
+                        conteo_g[gi] += 1
         frecuencias.append([c / aceptados for c in conteo])
+        if n_g:
+            frecuencias_g.append([c / aceptados for c in conteo_g])
+    return frecuencias, frecuencias_g
+
+
+def _simular_bloques_theta(
+    cfg: Mapping,
+    n_bloques: int,
+    tam_bloque: int,
+    rng,
+    *,
+    usar_numpy: bool | None = None,
+) -> list[list[float]]:
+    frecuencias, _ = _simular_bloques_y_grupos(
+        cfg, n_bloques, tam_bloque, rng, usar_numpy=usar_numpy
+    )
     return frecuencias
+
+
+def _simula_con_grupos(
+    cfg: Mapping,
+    R: int,
+    rng,
+    beta: float | None = None,
+    pi: float | None = None,
+    rho: float | None = None,
+    kappa: float | None = None,
+    guardar: bool = False,
+    grupos_idx: Sequence[set[int]] = (),
+):
+    usar_np = np is not None and not isinstance(rng, _RngPuro)
+    ctx = _preparar_contexto_simulacion(cfg, beta=beta, rho=rho, kappa=kappa, usar_np=usar_np)
+    k_lista = ctx["K"]
+    cuenta = np.zeros(len(k_lista)) if usar_np else [0.0] * len(k_lista)
+    cuenta_g = [0.0] * len(grupos_idx)
+    ex: list[list[str]] = []
+    acc = 0
+
+    while acc < R:
+        th_m, th_n, p_mol = _sortear_theta(ctx, rng, pi=pi)
+        elig, _ = _intentar_examen_bajo_theta(ctx, rng, th_m, th_n, p_mol)
+        if elig is None:
+            continue
+        acc += 1
+        if usar_np:
+            cuenta[elig] += 1
+        else:
+            for j in elig:
+                cuenta[j] += 1.0
+        for gi, gset in enumerate(grupos_idx):
+            if any(j in gset for j in elig):
+                cuenta_g[gi] += 1.0
+        if guardar:
+            ex.append([k_lista[j] for j in elig])
+
+    probs = cuenta / R if usar_np else [c / R for c in cuenta]
+    probs_g = [c / R for c in cuenta_g]
+    return probs, ex, probs_g
 
 
 def simula(
@@ -354,29 +457,38 @@ def simula(
     Berger, Bernardo y Sun `arXiv:1504.02689` en `docs/INVESTIGACION.md`).
     Preserva exactamente la secuencia de llamadas a `rng` respecto a `legacy/`.
     """
-    usar_np = np is not None and not isinstance(rng, _RngPuro)
-    ctx = _preparar_contexto_simulacion(cfg, beta=beta, rho=rho, kappa=kappa, usar_np=usar_np)
-    k_lista = ctx["K"]
-    cuenta = np.zeros(len(k_lista)) if usar_np else [0.0] * len(k_lista)
-    ex: list[list[str]] = []
-    acc = 0
-
-    while acc < R:
-        th_m, th_n, p_mol = _sortear_theta(ctx, rng, pi=pi)
-        elig, _ = _intentar_examen_bajo_theta(ctx, rng, th_m, th_n, p_mol)
-        if elig is None:
-            continue
-        acc += 1
-        if usar_np:
-            cuenta[elig] += 1
-        else:
-            for j in elig:
-                cuenta[j] += 1.0
-        if guardar:
-            ex.append([k_lista[j] for j in elig])
-
-    probs = cuenta / R if usar_np else [c / R for c in cuenta]
+    probs, ex, _ = _simula_con_grupos(
+        cfg, R, rng, beta=beta, pi=pi, rho=rho, kappa=kappa, guardar=guardar
+    )
     return probs, ex
+
+
+def _rejilla_con_grupos(
+    cfg: Mapping,
+    malla: Mapping[str, Sequence[float]],
+    R: int,
+    rng,
+    *,
+    grupos_idx: Sequence[set[int]] = (),
+):
+    nombres = list(malla)
+    tabla = []
+    tabla_g = []
+    for vals in itertools.product(*(malla[n] for n in nombres)):
+        p, _, p_g = _simula_con_grupos(
+            cfg, R, rng, **dict(zip(nombres, vals, strict=True)), grupos_idx=grupos_idx
+        )
+        tabla.append([float(x) for x in p])
+        if grupos_idx:
+            tabla_g.append([float(x) for x in p_g])
+    m = len(tabla[0])
+    mins = [min(fila[j] for fila in tabla) for j in range(m)]
+    maxs = [max(fila[j] for fila in tabla) for j in range(m)]
+    g_mins = [min(fila[gi] for fila in tabla_g) for gi in range(len(grupos_idx))]
+    g_maxs = [max(fila[gi] for fila in tabla_g) for gi in range(len(grupos_idx))]
+    if np is not None and not isinstance(rng, _RngPuro):
+        return np.array(mins), np.array(maxs), len(tabla), g_mins, g_maxs
+    return mins, maxs, len(tabla), g_mins, g_maxs
 
 
 def rejilla(cfg: Mapping, malla: Mapping[str, Sequence[float]], R: int, rng):
@@ -384,17 +496,8 @@ def rejilla(cfg: Mapping, malla: Mapping[str, Sequence[float]], R: int, rng):
 
     Fuente: `legacy/estudio_parciales/nucleo/modelo.py` (`rejilla`).
     """
-    nombres = list(malla)
-    tabla = []
-    for vals in itertools.product(*(malla[n] for n in nombres)):
-        p, _ = simula(cfg, R, rng, **dict(zip(nombres, vals, strict=True)))
-        tabla.append([float(x) for x in p])
-    m = len(tabla[0])
-    mins = [min(fila[j] for fila in tabla) for j in range(m)]
-    maxs = [max(fila[j] for fila in tabla) for j in range(m)]
-    if np is not None and not isinstance(rng, _RngPuro):
-        return np.array(mins), np.array(maxs), len(tabla)
-    return mins, maxs, len(tabla)
+    mins, maxs, n_comb, _, _ = _rejilla_con_grupos(cfg, malla, R, rng)
+    return mins, maxs, n_comb
 
 
 def corre(
@@ -421,42 +524,49 @@ def corre(
     usar_np = usar_numpy is not False and np is not None
     rng = _crear_rng(semilla, usar_numpy=usar_np)
     k_lista = list(cfg["arquetipos"])
-    base, ex = simula(cfg, R, rng, guardar=True)
+    g_nombres, g_arqs, g_indices = _resolver_grupos(cfg, k_lista)
+
+    base, ex, base_g = _simula_con_grupos(
+        cfg, R, rng, guardar=True, grupos_idx=g_indices
+    )
     out: dict = {
         "K": k_lista,
         "nombres": {k: cfg["arquetipos"][k][0] for k in k_lista},
         "minutos": {k: cfg["arquetipos"][k][1] for k in k_lista},
         "p_base": {k: round(float(v), 3) for k, v in zip(k_lista, base, strict=True)},
     }
+    p_grupos: dict[str, dict] = {
+        nom: {
+            "arquetipos": arqs_g,
+            "p_base": round(float(p_g), 3),
+            "n_simulaciones": len(ex),
+        }
+        for nom, arqs_g, p_g in zip(g_nombres, g_arqs, base_g, strict=True)
+    }
+
     if malla:
-        mn, mx, n_comb = rejilla(cfg, malla, R_rejilla, rng)
+        mn, mx, n_comb, g_mins, g_maxs = _rejilla_con_grupos(
+            cfg, malla, R_rejilla, rng, grupos_idx=g_indices
+        )
         out["p_min"] = {k: round(float(v), 3) for k, v in zip(k_lista, mn, strict=True)}
         out["p_max"] = {k: round(float(v), 3) for k, v in zip(k_lista, mx, strict=True)}
         out["combinaciones_rejilla"] = n_comb
+        for nom, mn_g, mx_g in zip(g_nombres, g_mins, g_maxs, strict=True):
+            p_grupos[nom]["p_min"] = round(float(mn_g), 3)
+            p_grupos[nom]["p_max"] = round(float(mx_g), 3)
+            p_grupos[nom]["combinaciones_rejilla"] = n_comb
 
     if incluir_intervalos and n_bloques_ic > 0 and tam_bloque_ic > 0:
         rng_ic = _crear_rng(semilla + 1, usar_numpy=usar_np)
-        q_muestras = _simular_bloques_theta(
-            cfg, n_bloques_ic, tam_bloque_ic, rng_ic, usar_numpy=usar_np
+        q_muestras, q_grupos = _simular_bloques_y_grupos(
+            cfg,
+            n_bloques_ic,
+            tam_bloque_ic,
+            rng_ic,
+            grupos_idx=g_indices,
+            usar_numpy=usar_np,
         )
-        if usar_np:
-            arr_q = np.asarray(q_muestras, dtype=float)
-            q05 = np.quantile(arr_q, 0.05, axis=0)
-            q95 = np.quantile(arr_q, 0.95, axis=0)
-            medias_q = arr_q.mean(axis=0)
-        else:
-            q05 = [
-                _cuantil_lineal(sorted(fila[j] for fila in q_muestras), 0.05)
-                for j in range(len(k_lista))
-            ]
-            q95 = [
-                _cuantil_lineal(sorted(fila[j] for fila in q_muestras), 0.95)
-                for j in range(len(k_lista))
-            ]
-            medias_q = [
-                sum(fila[j] for fila in q_muestras) / len(q_muestras)
-                for j in range(len(k_lista))
-            ]
+        q05, q95, medias_q = _cuantiles_muestras(q_muestras, len(k_lista), usar_np=usar_np)
         out["p_q05"] = {k: round(float(v), 3) for k, v in zip(k_lista, q05, strict=True)}
         out["p_q95"] = {k: round(float(v), 3) for k, v in zip(k_lista, q95, strict=True)}
         out["p_muestras_media"] = {
@@ -465,6 +575,12 @@ def corre(
         out["n_bloques_ic"] = n_bloques_ic
         out["tam_bloque_ic"] = tam_bloque_ic
         out["metodo_ic"] = "bloques_rechazo"
+
+        if g_nombres and q_grupos:
+            gq05, gq95, _ = _cuantiles_muestras(q_grupos, len(g_nombres), usar_np=usar_np)
+            for nom, lo_g, hi_g in zip(g_nombres, gq05, gq95, strict=True):
+                p_grupos[nom]["p_q05"] = round(float(lo_g), 3)
+                p_grupos[nom]["p_q95"] = round(float(hi_g), 3)
 
         dem_arqs_list = list(cfg.get("demostracion", {}).get("arquetipos", []))
         dem_set = set(dem_arqs_list)
@@ -486,6 +602,7 @@ def corre(
             "ic_simulacion": ic_dem,
         }
 
+    out["p_grupos"] = p_grupos
     out["combinaciones_top"] = [
         (list(c), round(cnt / len(ex), 3))
         for c, cnt in Counter(tuple(sorted(e)) for e in ex).most_common(8)
@@ -884,6 +1001,12 @@ def construir_cfg_desde_etiquetas(
         "al_menos_uno_de": al_cfg,
         "puntos": pts_cfg,
     }
+    grupos_raw = config.get("grupos") or {}
+    grupos_out = {
+        str(nom): [str(k) for k in lst if str(k) in k_set]
+        for nom, lst in grupos_raw.items()
+    }
+    grupos_out = {nom: arqs for nom, arqs in grupos_out.items() if arqs}
 
     cfg_salida = {
         "arquetipos": {k: (arquetipos_cfg[k][0], arquetipos_cfg[k][1]) for k in arquetipos_cfg},
@@ -900,6 +1023,8 @@ def construir_cfg_desde_etiquetas(
     }
     if ob_cfg or al_cfg or pts_cfg:
         cfg_salida["restricciones"] = restricciones_out
+    if grupos_out:
+        cfg_salida["grupos"] = grupos_out
     resumen_derivacion = {
         "n_examenes_molde": len(molde_docs),
         "examenes_molde": sorted(molde_docs),
@@ -914,6 +1039,7 @@ def construir_cfg_desde_etiquetas(
         "demostracion": {"arquetipos": dem_arqs, "beta": list(beta_dem)},
         "niveles": {k: round(v, 4) for k, v in niveles_probs.items()},
         "restricciones": restricciones_out,
+        "grupos": grupos_out,
     }
     return cfg_salida, resumen_derivacion
 
