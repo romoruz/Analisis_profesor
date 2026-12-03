@@ -184,7 +184,7 @@ Ver `docs/pruebas_chat/ronda2_2026-11-27.md`. Las cifras de los dos chats se rep
       sha256 de sus entradas; `validar-guia` marca como desfasada cualquier salida cuyas entradas
       cambiaron después.
       *Acepta:* editar `05_etiquetas.csv` después de `dificultad` hace fallar `validar-guia`.
-- [ ] 2.11 **Ventana de minutos con holgura.** Cuando la ventana se deduce de los moldes, usar
+- [x] 2.11 **Ventana de minutos con holgura.** Cuando la ventana se deduce de los moldes, usar
       [0.8·mín, 1.15·máx] de sus minutos estimados, y reportar en `07_modelo.json` la tasa de
       aceptación. Si es < 5 %, dar un aviso.
       *Acepta:* con moldes de 90 y 90 minutos, la tasa de aceptación es > 20 % sin editar a mano.
@@ -263,7 +263,7 @@ Datos de aceptación:
 **Lote G4: estabilidad entre corridas** (antes 2.9-2.11)
 - [ ] 2.9 `materias/sd2/materia.toml` con los 10 arquetipos de legacy (estmat ya está hecho).
 - [ ] 2.10 Procedencia (sha256 de entradas) y salidas desfasadas en `validar-guia`.
-- [ ] 2.11 Ventana de minutos con holgura y tasa de aceptación.
+- [x] 2.11 Ventana de minutos con holgura y tasa de aceptación.
 - [ ] G.10 Final acumulativo: con `parcial = "final"` y moldes de varios parciales, cada parcial
       pesa por igual en el molde y no por su número de exámenes. Se documenta en METODOLOGIA §5.
 
