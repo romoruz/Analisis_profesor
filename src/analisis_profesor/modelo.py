@@ -193,6 +193,18 @@ def _preparar_contexto_simulacion(
             f"Hay {len(obligatorios_idx)} obligatorios en restricciones, pero N máximo es {max_nv}."
         )
 
+    grupos_raw = cfg.get("grupos") or {}
+    a_lo_mas_cfg = _validar_a_lo_mas(
+        rest_cfg.get("a_lo_mas"),
+        grupos_raw,
+        k_lista,
+        [k_lista[j] for j in obligatorios_idx],
+    )
+    a_lo_mas_idx = [
+        ({k_lista.index(str(k)) for k in grupos_raw[nom] if str(k) in k_lista}, lim)
+        for nom, lim in a_lo_mas_cfg.items()
+    ]
+
     return {
         "p": p,
         "K": k_lista,
@@ -209,8 +221,39 @@ def _preparar_contexto_simulacion(
         "pi_molde": cfg["pi_molde"],
         "obligatorios_idx": obligatorios_idx,
         "al_menos_uno_idx": al_menos_uno_idx,
+        "a_lo_mas_idx": a_lo_mas_idx,
         "usar_np": usar_np,
     }
+
+
+def _validar_a_lo_mas(
+    a_lo_mas_raw: Mapping[str, int] | None,
+    grupos: Mapping[str, Sequence[str]],
+    k_validos: Collection[str],
+    obligatorios: Sequence[str] = (),
+) -> dict[str, int]:
+    """Valida `restricciones.a_lo_mas` contra `[grupos]` y devuelve `{grupo: limite}`."""
+    k_set = set(k_validos)
+    ob_set = set(obligatorios)
+    res: dict[str, int] = {}
+    for nom_raw, lim_raw in (a_lo_mas_raw or {}).items():
+        nom = str(nom_raw)
+        lim = int(lim_raw)
+        if lim < 0:
+            raise ValueError(f"Límite negativo en restricciones.a_lo_mas[{nom!r}]: {lim}")
+        if nom not in grupos:
+            raise ValueError(f"Grupo desconocido en restricciones.a_lo_mas: {nom!r}")
+        arqs_grp = {str(k) for k in grupos[nom] if str(k) in k_set}
+        if not arqs_grp:
+            raise ValueError(
+                f"Ningún arquetipo del grupo {nom!r} en a_lo_mas existe en [arquetipos]"
+            )
+        if sum(1 for k in ob_set if k in arqs_grp) > lim:
+            raise ValueError(
+                f"Los obligatorios exceden restricciones.a_lo_mas[{nom!r}]={lim}"
+            )
+        res[nom] = lim
+    return res
 
 
 def _sortear_theta(ctx: Mapping, rng, pi: float | None = None):
@@ -283,6 +326,10 @@ def _intentar_examen_bajo_theta(
 
     al_menos_uno = ctx["al_menos_uno_idx"]
     if al_menos_uno and not all(any(j in grp for j in elig) for grp in al_menos_uno):
+        return None, q_usado
+
+    a_lo_mas = ctx["a_lo_mas_idx"]
+    if a_lo_mas and any(sum(1 for j in elig if j in grp) > lim for grp, lim in a_lo_mas):
         return None, q_usado
 
     cob = ctx["cob"]
@@ -1104,18 +1151,23 @@ def construir_cfg_desde_etiquetas(
             )
         al_cfg.append(validos_grp)
 
-    pts_cfg = {str(k): float(v) for k, v in (rest_cfg.get("puntos") or {}).items()}
-    restricciones_out = {
-        "obligatorios": ob_cfg,
-        "al_menos_uno_de": al_cfg,
-        "puntos": pts_cfg,
-    }
     grupos_raw = config.get("grupos") or {}
     grupos_out = {
         str(nom): [str(k) for k in lst if str(k) in k_set]
         for nom, lst in grupos_raw.items()
     }
     grupos_out = {nom: arqs for nom, arqs in grupos_out.items() if arqs}
+
+    a_lo_mas_cfg = _validar_a_lo_mas(
+        rest_cfg.get("a_lo_mas"), grupos_out, k_set, ob_cfg
+    )
+    pts_cfg = {str(k): float(v) for k, v in (rest_cfg.get("puntos") or {}).items()}
+    restricciones_out = {
+        "obligatorios": ob_cfg,
+        "al_menos_uno_de": al_cfg,
+        "a_lo_mas": a_lo_mas_cfg,
+        "puntos": pts_cfg,
+    }
 
     cfg_salida = {
         "arquetipos": {k: (arquetipos_cfg[k][0], arquetipos_cfg[k][1]) for k in arquetipos_cfg},
@@ -1130,7 +1182,7 @@ def construir_cfg_desde_etiquetas(
         "beta": float(modelo_cfg.get("beta", 6.0)),
         "suavizado": float(modelo_cfg.get("suavizado", 0.3)),
     }
-    if ob_cfg or al_cfg or pts_cfg:
+    if ob_cfg or al_cfg or a_lo_mas_cfg or pts_cfg:
         cfg_salida["restricciones"] = restricciones_out
     if grupos_out:
         cfg_salida["grupos"] = grupos_out

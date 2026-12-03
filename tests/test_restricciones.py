@@ -90,12 +90,14 @@ def test_leer_config_estmat_restricciones_y_respaldo_puro(mini_dir: Path):
     assert cfg["restricciones"] == {
         "obligatorios": ["T"],
         "al_menos_uno_de": [["H", "I", "J", "K"]],
+        "a_lo_mas": {"contraste": 2},
         "puntos": {"T": 20.0},
     }
     parsed_puro = _parsear_toml_basico(ruta_estmat.read_text(encoding="utf-8"))
     assert parsed_puro["restricciones"] == {
         "obligatorios": ["T"],
         "al_menos_uno_de": [["H", "I", "J", "K"]],
+        "a_lo_mas": {"contraste": 2},
         "puntos": {"T": 20},
     }
 
@@ -103,6 +105,7 @@ def test_leer_config_estmat_restricciones_y_respaldo_puro(mini_dir: Path):
     assert cfg_mini["restricciones"] == {
         "obligatorios": [],
         "al_menos_uno_de": [],
+        "a_lo_mas": {},
         "puntos": {},
     }
 
@@ -131,7 +134,8 @@ def test_estmat_restricciones_simulacion_sorteo_y_armado(tmp_path: Path):
         for sorteo in mod["sorteos"]:
             arqs_s = [q["arquetipo"] for q in sorteo["preguntas"]]
             assert "T" in arqs_s
-            assert set(arqs_s) & contraste
+            n_contraste = sum(1 for a in arqs_s if a in contraste)
+            assert 1 <= n_contraste <= 2
 
     cfg_mat = leer_config_materia(carpeta)
     ets = leer_etiquetas(carpeta / "05_etiquetas.csv", rasgos=cfg_mat["rasgos"])
@@ -139,7 +143,10 @@ def test_estmat_restricciones_simulacion_sorteo_y_armado(tmp_path: Path):
     for usar_np in (True, False):
         _, examenes_sim = simula(cfg_sim, 200, _crear_rng(2026, usar_numpy=usar_np), guardar=True)
         assert len(examenes_sim) == 200
-        assert all("T" in ex and (set(ex) & contraste) for ex in examenes_sim)
+        assert all(
+            "T" in ex and (1 <= sum(1 for a in ex if a in contraste) <= 2)
+            for ex in examenes_sim
+        )
 
     verificar_banco("estmat", raiz_trabajo=raiz, timeout_s=10.0)
     sim = armar_simulacros(
@@ -153,7 +160,7 @@ def test_estmat_restricciones_simulacion_sorteo_y_armado(tmp_path: Path):
     for ex in sim["examenes"]:
         arqs_e = [q["arq"] for q in ex["preguntas"]]
         assert "T" in arqs_e
-        assert set(arqs_e) & contraste
+        assert 1 <= sum(1 for a in arqs_e if a in contraste) <= 2
         pts_t = [q["puntos"] for q in ex["preguntas"] if q["arq"] == "T"]
         assert pts_t == [20.0]
         assert round(sum(q["puntos"] for q in ex["preguntas"]), 2) == 100.0
@@ -199,3 +206,60 @@ def test_restricciones_imposibles_lanzan_error():
             1,
             2026,
         )
+
+    with pytest.raises(ValueError, match="a_lo_mas"):
+        simula(
+            {**cfg_base, "grupos": {"g": ["A", "B"]}, "restricciones": {"a_lo_mas": {"otro": 1}}},
+            10,
+            _crear_rng(2026),
+        )
+
+    with pytest.raises(ValueError, match="a_lo_mas"):
+        simula(
+            {**cfg_base, "grupos": {"g": ["A", "B"]}, "restricciones": {"a_lo_mas": {"g": -1}}},
+            10,
+            _crear_rng(2026),
+        )
+
+    with pytest.raises(ValueError, match="a_lo_mas"):
+        simula(
+            {
+                **cfg_base,
+                "grupos": {"g": ["A", "B"]},
+                "restricciones": {"obligatorios": ["A", "B"], "a_lo_mas": {"g": 1}},
+            },
+            10,
+            _crear_rng(2026),
+        )
+
+
+def test_a_lo_mas_filtra_examenes_que_sin_tope_excederian_el_grupo():
+    cfg_con_grupos = {
+        "arquetipos": {
+            "A": ("A", 20),
+            "B": ("B", 20),
+            "H": ("H", 20),
+            "I": ("I", 20),
+            "J": ("J", 20),
+            "K": ("K", 20),
+        },
+        "material": {"A": 1.0, "B": 1.0, "H": 6.0, "I": 6.0, "J": 6.0, "K": 6.0},
+        "molde": {"H": 1, "I": 1, "J": 1, "K": 1},
+        "pi_molde": (1.0, 1.0),
+        "N": {4: 1.0},
+        "ventana": (60.0, 100.0),
+        "grupos": {"contraste": ["H", "I", "J", "K"]},
+        "restricciones": {"al_menos_uno_de": [["H", "I", "J", "K"]]},
+    }
+    contraste = {"H", "I", "J", "K"}
+    _, sin_tope = simula(cfg_con_grupos, 200, _crear_rng(2026), guardar=True)
+    assert any(sum(1 for a in ex if a in contraste) > 2 for ex in sin_tope)
+
+    cfg_con_tope = {
+        **cfg_con_grupos,
+        "restricciones": {"al_menos_uno_de": [["H", "I", "J", "K"]], "a_lo_mas": {"contraste": 2}},
+    }
+    for usar_np in (True, False):
+        _, con_tope = simula(cfg_con_tope, 200, _crear_rng(2026, usar_numpy=usar_np), guardar=True)
+        assert len(con_tope) == 200
+        assert all(1 <= sum(1 for a in ex if a in contraste) <= 2 for ex in con_tope)
