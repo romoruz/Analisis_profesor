@@ -175,7 +175,7 @@ probar el protocolo.
 Ver `docs/pruebas_chat/ronda2_2026-11-27.md`. Las cifras de los dos chats se reproducen con
 `main`. Tareas que salen:
 
-- [ ] 2.9 **Arquetipos estables por materia.** Si existe `materias/<id>/materia.toml` aprobado
+- [x] 2.9 **Arquetipos estables por materia.** Si existe `materias/<id>/materia.toml` aprobado
       (o el usuario sube uno), el protocolo lo usa en vez de inventar arquetipos nuevos. Así las
       probabilidades son comparables entre corridas y chats. Agregar `materias/sd2/materia.toml`
       con los 10 arquetipos de legacy.
@@ -261,7 +261,7 @@ Datos de aceptación:
       - El número de `\verificado` es ≤ los bloques OK de `10_verificacion_guia.md`.
 
 **Lote G4: estabilidad entre corridas** (antes 2.9-2.11)
-- [ ] 2.9 `materias/sd2/materia.toml` con los 10 arquetipos de legacy (estmat ya está hecho).
+- [x] 2.9 `materias/sd2/materia.toml` con los 10 arquetipos de legacy (estmat ya está hecho).
 - [x] 2.10 Procedencia (sha256 de entradas) y salidas desfasadas en `validar-guia`.
 - [x] 2.11 Ventana de minutos con holgura y tasa de aceptación.
 - [ ] G.10 Final acumulativo: con `parcial = "final"` y moldes de varios parciales, cada parcial
