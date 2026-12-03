@@ -211,7 +211,7 @@ Datos de aceptación:
       90 % y rango de sensibilidad.
       *Acepta:* estmat da `contraste` = 1.0 con la restricción. SD-II con `demostraciones = [G, H]`
       queda en 0.9 ± 0.05 (legacy: "alrededor de 0.9").
-- [ ] G.3 Puntos por pregunta: si no hay `restricciones.puntos`, la mediana de puntos por
+- [x] G.3 Puntos por pregunta: si no hay `restricciones.puntos`, la mediana de puntos por
       arquetipo en los moldes, reescalada al total del molde (10, 100...). Las preguntas sin dato
       se reparten por igual.
       *Acepta:* SD-II queda en 4 × 2.5; estmat queda con T = 20 y total 100.
