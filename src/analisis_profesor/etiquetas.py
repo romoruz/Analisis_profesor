@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import csv
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 
 from analisis_profesor.config import RASGOS_LEGACY_SD2, leer_config_materia
@@ -58,8 +58,17 @@ def _formatear_float(valor: float | None, *, entero_si_exacto: bool = False) -> 
     return str(f)
 
 
+def campos_etiquetas_csv(ruta_csv: Path) -> list[str]:
+    """Devuelve los nombres de columna del encabezado de `05_etiquetas.csv`."""
+    with open(ruta_csv, encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f).fieldnames or [])
+
+
 def leer_etiquetas(
-    ruta_csv: Path, rasgos: Mapping[str, tuple[float, int, int]] | None = None
+    ruta_csv: Path,
+    rasgos: Mapping[str, tuple[float, int, int]] | None = None,
+    *,
+    rasgos_opcionales: Collection[str] = (),
 ) -> list[Etiqueta]:
     """Lee `05_etiquetas.csv` y valida campos y cotas de rasgos."""
     with open(ruta_csv, encoding="utf-8", newline="") as f:
@@ -70,10 +79,11 @@ def leer_etiquetas(
         if rasgos is None:
             nombres_rasgos = [c for c in campos if c not in _COLUMNAS_FIJAS]
         else:
-            faltantes = [r for r in rasgos if r not in campos]
+            opc_set = set(rasgos_opcionales)
+            faltantes = [r for r in rasgos if r not in campos and r not in opc_set]
             if faltantes:
                 raise ValueError(f"{ruta_csv.name}: faltan columnas de rasgos {faltantes}")
-            nombres_rasgos = list(rasgos.keys())
+            nombres_rasgos = [r for r in rasgos if r in campos]
 
         etiquetas: list[Etiqueta] = []
         for idx, fila in enumerate(lector, start=2):
@@ -166,7 +176,9 @@ def generar_plantilla_etiquetas(
     ruta_csv = base / "05_etiquetas.csv"
     existentes_por_id: dict[str, list[Etiqueta]] = {}
     if ruta_csv.is_file() and not sobrescribir:
-        for et in leer_etiquetas(ruta_csv, rasgos=rasgos):
+        for et in leer_etiquetas(
+            ruta_csv, rasgos=rasgos, rasgos_opcionales=cfg.get("rasgos_perfil", ())
+        ):
             existentes_por_id.setdefault(et.item_id, []).append(et)
 
     salida: list[Etiqueta] = []

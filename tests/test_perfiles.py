@@ -1,5 +1,6 @@
 import csv
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -10,8 +11,14 @@ from analisis_profesor.config import (
     RASGOS_POR_DEFECTO,
     leer_config_materia,
 )
-from analisis_profesor.esquemas import Item, escribir_jsonl
-from analisis_profesor.etiquetas import generar_plantilla_etiquetas, leer_etiquetas
+from analisis_profesor.dificultad import calcular_dificultad, score_item
+from analisis_profesor.esquemas import Etiqueta, Item, escribir_jsonl
+from analisis_profesor.etiquetas import (
+    escribir_etiquetas,
+    generar_plantilla_etiquetas,
+    leer_etiquetas,
+)
+from analisis_profesor.modelo import calcular_modelo
 
 RAIZ = Path(__file__).resolve().parents[1]
 
@@ -171,3 +178,166 @@ def test_sd2_no_cambia_con_perfiles():
         "global",
         "casos",
     }
+
+
+def _etiquetas_estmat_sinteticas(rasgos_cols: dict[str, tuple[float, int, int]]) -> list[Etiqueta]:
+    base_vals = {r: b for r, (_w, b, _mx) in rasgos_cols.items()}
+    arqs = ["T", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"]
+    etiquetas: list[Etiqueta] = []
+    for k in arqs:
+        for i in (1, 2):
+            vals = dict(base_vals)
+            vals["tecnica"] = i
+            etiquetas.append(Etiqueta(item_id=f"B1:{k}{i}", arquetipo=k, rasgos=vals))
+
+    moldes = {
+        "P1_2022": ["T", "A", "B", "C", "D"],
+        "P1_2023": ["T", "A", "C", "E", "H"],
+        "P1_2025": ["T", "B", "D", "F", "I"],
+        "P1_2026": ["T", "C", "E", "G", "J"],
+        "P2_2025": ["T", "F", "G", "H", "K"],
+        "P2_2026": ["T", "E", "F", "I", "K", "A"],
+    }
+    niveles = ("casi copia", "adaptación", "nueva")
+    idx_niv = 0
+    for doc_id, lista_k in moldes.items():
+        for q_idx, k in enumerate(lista_k, 1):
+            vals = dict(base_vals)
+            vals["parametro"] = 1
+            if "soporte" in vals:
+                vals["soporte"] = 1
+            etiquetas.append(
+                Etiqueta(
+                    item_id=f"{doc_id}:Q{q_idx}",
+                    arquetipo=k,
+                    fuente=f"B1:{k}1",
+                    nivel=niveles[idx_niv % 3],
+                    puntos=20.0 if k == "T" else 16.0,
+                    rasgos=vals,
+                )
+            )
+            idx_niv += 1
+    return etiquetas
+
+
+def test_compatibilidad_etiquetas_sin_columnas_extra_de_perfil(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+):
+    raiz = tmp_path / "trabajo"
+    carpeta = raiz / "estmat"
+    carpeta.mkdir(parents=True)
+    shutil.copy2(RAIZ / "materias" / "estmat" / "materia.toml", carpeta / "materia.toml")
+
+    # 05_etiquetas.csv previo a G.6: solo rúbrica base (sin soporte/distribucion/asintotico)
+    et_viejas = _etiquetas_estmat_sinteticas(RASGOS_POR_DEFECTO)
+    escribir_etiquetas(carpeta / "05_etiquetas.csv", et_viejas, RASGOS_POR_DEFECTO)
+
+    dif = calcular_dificultad("estmat", raiz_trabajo=raiz, semilla=2026)
+    assert dif["rasgos_ausentes"] == ["soporte", "distribucion", "asintotico"]
+    assert dif["avisos"]
+    assert "soporte" in dif["avisos"][0]
+    assert set(dif["rasgos"]) == set(RASGOS_POR_DEFECTO)
+    esperado_q = round(score_item(et_viejas[-1].rasgos, RASGOS_POR_DEFECTO), 2)
+    assert dif["todo_el_curso"]["scores"][et_viejas[-1].item_id] == esperado_q
+
+    mod_sin = calcular_modelo(
+        "estmat",
+        raiz_trabajo=raiz,
+        semilla=2026,
+        n_simulaciones=300,
+        n_rejilla=30,
+        n_sorteos=3,
+    )
+    assert mod_sin["p_base"]["T"] == 1.0
+
+    monkeypatch.chdir(tmp_path)
+    assert main(["dificultad", "estmat"]) == 0
+    salida_dif = capsys.readouterr().out
+    assert "Aviso:" in salida_dif
+    assert "soporte" in salida_dif
+    rc_mod = main(
+        ["modelo", "estmat", "--simulaciones", "200", "--rejilla", "20", "--sorteos", "3"]
+    )
+    assert rc_mod == 0
+    capsys.readouterr()
+
+    # Con todas las columnas presentes: sin aviso y resultado idéntico al esperado con el perfil
+    raiz_comp = tmp_path / "completo" / "trabajo"
+    carpeta_comp = raiz_comp / "estmat"
+    carpeta_comp.mkdir(parents=True)
+    shutil.copy2(RAIZ / "materias" / "estmat" / "materia.toml", carpeta_comp / "materia.toml")
+    cfg_comp = leer_config_materia(carpeta_comp)
+    et_comp = _etiquetas_estmat_sinteticas(cfg_comp["rasgos"])
+    escribir_etiquetas(carpeta_comp / "05_etiquetas.csv", et_comp, cfg_comp["rasgos"])
+
+    dif_comp = calcular_dificultad("estmat", raiz_trabajo=raiz_comp, semilla=2026)
+    assert dif_comp["rasgos_ausentes"] == []
+    assert dif_comp["avisos"] == []
+    assert set(dif_comp["rasgos"]) == set(cfg_comp["rasgos"])
+    esperado_comp = round(score_item(et_comp[-1].rasgos, cfg_comp["rasgos"]), 2)
+    assert dif_comp["todo_el_curso"]["scores"][et_comp[-1].item_id] == esperado_comp
+
+    mod_comp = calcular_modelo(
+        "estmat",
+        raiz_trabajo=raiz_comp,
+        semilla=2026,
+        n_simulaciones=300,
+        n_rejilla=30,
+        n_sorteos=3,
+    )
+    assert mod_comp["p_base"] == mod_sin["p_base"]
+
+    # modelo no exige columnas de rasgos (solo arquetipo, fuente, nivel y puntos)
+    raiz_min = tmp_path / "minimo" / "trabajo"
+    carpeta_min = raiz_min / "estmat"
+    carpeta_min.mkdir(parents=True)
+    shutil.copy2(RAIZ / "materias" / "estmat" / "materia.toml", carpeta_min / "materia.toml")
+    with open(carpeta_min / "05_etiquetas.csv", "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["item_id", "arquetipo", "fuente", "nivel", "puntos"])
+        for et in et_viejas:
+            w.writerow([et.item_id, et.arquetipo, et.fuente, et.nivel, et.puntos or ""])
+    mod_solo_min = calcular_modelo(
+        "estmat",
+        raiz_trabajo=raiz_min,
+        semilla=2026,
+        n_simulaciones=200,
+        n_rejilla=20,
+        n_sorteos=3,
+    )
+    assert mod_solo_min["p_base"]["T"] == 1.0
+
+
+def test_faltar_columna_base_o_rasgos_explicito_sigue_fallando(tmp_path: Path):
+    # Falta columna de la rúbrica base con perfil activo -> falla dificultad
+    raiz1 = tmp_path / "t1"
+    c1 = raiz1 / "estmat"
+    c1.mkdir(parents=True)
+    shutil.copy2(RAIZ / "materias" / "estmat" / "materia.toml", c1 / "materia.toml")
+    sin_entregables = {k: v for k, v in RASGOS_POR_DEFECTO.items() if k != "entregables"}
+    escribir_etiquetas(
+        c1 / "05_etiquetas.csv", _etiquetas_estmat_sinteticas(sin_entregables), sin_entregables
+    )
+    with pytest.raises(ValueError, match="entregables"):
+        calcular_dificultad("estmat", raiz_trabajo=raiz1)
+
+    # Falta columna de [rasgos] explícito (incluso llamándose soporte con perfil activo) -> falla
+    raiz2 = tmp_path / "t2"
+    c2 = raiz2 / "explicito"
+    c2.mkdir(parents=True)
+    (c2 / "materia.toml").write_text(
+        'id = "explicito"\n'
+        'perfil = "probabilidad_estadistica"\n'
+        "[rasgos]\n"
+        "entregables = [0.6, 1, 5]\n"
+        "soporte = [0.8, 0, 2]\n",
+        encoding="utf-8",
+    )
+    solo_entregables = {"entregables": (0.6, 1, 5)}
+    escribir_etiquetas(
+        c2 / "05_etiquetas.csv",
+        [Etiqueta(item_id="T1:1", arquetipo="A", rasgos={"entregables": 2})],
+        solo_entregables,
+    )
+    with pytest.raises(ValueError, match="soporte"):
+        calcular_dificultad("explicito", raiz_trabajo=raiz2)

@@ -1230,7 +1230,7 @@ def calcular_modelo(
     """
     base = (raiz_trabajo or Path("trabajo")) / materia
     cfg_materia = leer_config_materia(base)
-    etiquetas = leer_etiquetas(base / "05_etiquetas.csv", rasgos=cfg_materia["rasgos"])
+    etiquetas = leer_etiquetas(base / "05_etiquetas.csv")
 
     ruta_items = base / "03_items.jsonl"
     items = list(leer_jsonl(ruta_items, Item)) if ruta_items.is_file() else None

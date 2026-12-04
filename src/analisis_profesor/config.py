@@ -288,8 +288,10 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
             str(nombre): (float(vals[0]), int(vals[1]), int(vals[2]))
             for nombre, vals in rasgos_raw.items()
         }
+        rasgos_perfil: list[str] = []
     else:
         rasgos = dict(RASGOS_POR_DEFECTO)
+        rasgos_perfil = list(PERFILES_RASGOS[perfil]) if perfil else []
         if perfil:
             rasgos.update(PERFILES_RASGOS[perfil])
 
@@ -356,6 +358,7 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
         "formato": formato,
         "arquetipos": arquetipos,
         "rasgos": rasgos,
+        "rasgos_perfil": rasgos_perfil,
         "modelo": modelo,
         "restricciones": restricciones,
         "grupos": grupos,

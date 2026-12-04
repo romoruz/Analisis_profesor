@@ -227,6 +227,8 @@ def main(argv: list[str] | None = None) -> int:
             f"delta={inf['media']}, IC BCa={ic}, p_perm={inf['p_permutacion']}, "
             f"conclusión={inf['conclusion']})."
         )
+        for aviso in res.get("avisos", []):
+            print(f"  Aviso: {aviso}")
         return 0
     if a.cmd == "modelo":
         ruta_etiq = Path("trabajo") / a.materia / "05_etiquetas.csv"
