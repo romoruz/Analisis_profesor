@@ -10,7 +10,7 @@ perfil = "probabilidad_estadistica"
 parcial = "final"
 fecha = ""
 temas = []
-molde = ["P1_2022", "P1_2023", "P1_2025", "P1_2026", "P2_2025", "P2_2026"]
+molde = ["Final_2023", "P1_2022", "P1_2023", "P1_2025", "P1_2026", "P2_2025", "P2_2026"]
 ya_examinado_este_semestre = []
 
 [formato]

@@ -5,7 +5,7 @@
 > transcribir, etiquetar y redactar. Los scripts de `ap.py` hacen las cuentas (similitud,
 > estadística, sorteo) para que sean reproducibles y no inventadas.
 
-Versión del protocolo: 8
+Versión del protocolo: 9
 
 ---
 
@@ -91,6 +91,15 @@ Inciso a.
 - Tareas: igual, pero con `## Ejercicio N`; usa `### a)`, `### b)` solo cuando los incisos
   sean ejercicios independientes (otros datos u otro objeto). Por ejemplo, si un ejercicio pide
   lo mismo para varios sistemas o ecuaciones distintos, cada uno va en su propio `### a)`.
+- **Nombre de cada examen (id del documento):** `P1_<año>`, `P2_<año>`, `P3_<año>` o
+  `Final_<año>` (p. ej. `Final_2023`), aunque el archivo original se llame distinto. Así los ids
+  coinciden entre chats y con `materias/<id>/materia.toml`.
+- **Parte I de teoría** (definiciones, opción múltiple, verdadero/falso): va como **una sola**
+  `## Pregunta 1` con sus reactivos como `### a)`, `### b)`... No la partas en preguntas
+  separadas: el profe la califica como bloque y los ids deben coincidir entre corridas.
+- **Problemarios y bloques de ejercicios** (listas de problemas del curso) son `tipo: tarea`,
+  aunque no se entreguen. Nunca los reclasifiques como no examinables: son la principal fuente
+  del reciclaje.
 - Láminas y notas: no se segmentan por pregunta. Basta un resumen de temas y los resultados
   importantes (teoremas, definiciones, ejemplos resueltos) con `## Tema` por sección.
 - Transcribe fielmente: no corrijas ni completes lo que no se lee; marca `[ilegible]`.
@@ -187,6 +196,12 @@ deja una sola versión.
 
 **Punto de control:** muestra al usuario la tabla de arquetipos y las fuentes de cada pregunta
 de examen (no todos los rasgos). Si dijo "hazlo todo", sigue.
+
+**Nivel de reciclaje (`nivel`), regla para no sesgar:** usa `nueva` solo si después de revisar
+`04_similitud.json` y de leer las tareas y exámenes previos no encuentras ningún ejercicio con la
+misma técnica sobre un objeto parecido. Ante la duda entre `adaptación` y `nueva`, elige
+`adaptación` y cita la `fuente` más cercana. Marcar `nueva` "por prudencia" subestima el
+reciclaje, que es la señal más útil para el alumno.
 
 ## 6. Dificultad y modelo [script]
 
@@ -391,6 +406,9 @@ las corridas discrepen, dilo.
 
   Usa los ayudantes de `analisis_profesor.verificadores`: integrar a 1, momentos, EMV numérico,
   Monte Carlo para probabilidades y cuantiles, programas lineales, EDO numéricas.
+- **El examen simulado también se verifica:** cada resultado numérico de sus soluciones lleva su
+  bloque en `10_verificacion_guia.md`, igual que los ejemplos. (Un error de signo en una potencia,
+  1 − Φ(k − 1) contra Φ(1 − (k − 1)), pasó sin verificar en la ronda 3.)
 - **Hipótesis completas:** en las cajas de Resultado escribe todas las hipótesis. Una afirmación
   con una hipótesis faltante es exactamente lo que el profe pregunta en verdadero/falso.
 - **Notación del curso:** usa la notación y la parametrización del material (p. ej. tasa o media

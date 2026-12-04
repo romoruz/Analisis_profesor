@@ -98,7 +98,7 @@ def test_dos_corridas_mismo_materia_toml_mismas_claves_k(tmp_path: Path):
 
 def test_protocolo_v8_y_empaquetar_kit_incluye_materias():
     proto = (RAIZ / "PROTOCOLO.md").read_text(encoding="utf-8")
-    assert "Versión del protocolo: 8" in proto
+    assert "Versión del protocolo: 9" in proto
     assert "materias/<id>/materia.toml" in proto
     assert "úsalo\n  tal cual" in proto or "úsalo tal cual" in proto
     assert "no inventes arquetipos" in proto

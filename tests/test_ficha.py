@@ -40,7 +40,7 @@ def _extraer_numeros_ficha_datos(texto: str) -> list[float]:
     sin_ids = _RE_ID_ITEM.sub(" ", sin_sec)
     sin_fechas = _RE_FECHA.sub(" ", sin_ids)
     sin_fijos = (
-        sin_fechas.replace("protocolo v8", "protocolo")
+        re.sub(r"protocolo v\d+", "protocolo", sin_fechas)
         .replace("Intervalo 90 %", "Intervalo")
         .replace("P(≥ 50 %)", "P_umbral")
         .replace("P(≥ 50 % de los puntos)", "P_umbral")

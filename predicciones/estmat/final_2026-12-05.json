@@ -1,0 +1,125 @@
+{
+ "materia": "estmat",
+ "examen": "final Otoño 2026",
+ "fecha_emision": "2026-12-05",
+ "protocolo": 8,
+ "nota": "Segunda predicción congelada, con el final muestra de 2023 en el molde (no existía en la del 2026-12-01, que se conserva sin cambios). No se edita.",
+ "base": "corrida Gemini (ronda 3) recalculada por el orquestador con main y molde = Final_2023 + 6 parciales",
+ "p_base": {
+  "T": 1.0,
+  "A": 0.355,
+  "B": 0.412,
+  "C": 0.419,
+  "D": 0.318,
+  "E": 0.412,
+  "F": 0.426,
+  "G": 0.425,
+  "H": 0.405,
+  "I": 0.43,
+  "J": 0.21,
+  "K": 0.413
+ },
+ "p_min": {
+  "T": 1.0,
+  "A": 0.316,
+  "B": 0.4,
+  "C": 0.387,
+  "D": 0.271,
+  "E": 0.296,
+  "F": 0.368,
+  "G": 0.39,
+  "H": 0.335,
+  "I": 0.379,
+  "J": 0.151,
+  "K": 0.376
+ },
+ "p_max": {
+  "T": 1.0,
+  "A": 0.427,
+  "B": 0.438,
+  "C": 0.443,
+  "D": 0.367,
+  "E": 0.477,
+  "F": 0.451,
+  "G": 0.492,
+  "H": 0.44,
+  "I": 0.472,
+  "J": 0.27,
+  "K": 0.475
+ },
+ "esperadas_por_unidad": {
+  "teoria": {
+   "arquetipos": [
+    "T"
+   ],
+   "media": 1.0,
+   "q05": 1.0,
+   "q95": 1.0
+  },
+  "muestreo_suficiencia": {
+   "arquetipos": [
+    "A",
+    "B"
+   ],
+   "media": 0.768,
+   "q05": 0.28,
+   "q95": 1.28
+  },
+  "estimacion_puntual": {
+   "arquetipos": [
+    "C",
+    "D"
+   ],
+   "media": 0.737,
+   "q05": 0.24,
+   "q95": 1.24
+  },
+  "cicr_rao_blackwell": {
+   "arquetipos": [
+    "E"
+   ],
+   "media": 0.412,
+   "q05": 0.08,
+   "q95": 0.84
+  },
+  "intervalos": {
+   "arquetipos": [
+    "F",
+    "G"
+   ],
+   "media": 0.851,
+   "q05": 0.36,
+   "q95": 1.4
+  },
+  "contraste": {
+   "arquetipos": [
+    "H",
+    "I",
+    "J",
+    "K"
+   ],
+   "media": 1.459,
+   "q05": 1.2,
+   "q95": 1.76
+  }
+ },
+ "p_grupos": {
+  "estimacion_puntual": 0.928,
+  "intervalos": 0.704,
+  "contraste": 1.0
+ },
+ "comparacion_claude_ronda3_sin_final": {
+  "teoria": 1.0,
+  "muestreo_suficiencia": 1.135,
+  "estimacion_puntual": 0.869,
+  "cicr_rao_blackwell": 0.232,
+  "intervalos": 0.814,
+  "contraste": 1.265
+ },
+ "afirmaciones_verificables": [
+  "Habrá Parte I de teoría.",
+  "Habrá 1 o 2 preguntas de contraste de hipótesis (esperadas 1.46).",
+  "Habrá al menos una pregunta de estimación puntual o suficiencia (p = 0.93).",
+  "La dificultad total del final será mayor que la mediana de los parciales (el final 2023 fue 1.25-1.45 veces más pesado)."
+ ]
+}

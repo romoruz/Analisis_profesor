@@ -320,6 +320,28 @@ de 0.2).
       *Acepta:* ningún tema aparece una sola vez; cada día tiene al menos un bloque de práctica
       sin solución.
 
+### Ronda 3 (2026-12-05): tareas que salen de ella
+Ver `docs/pruebas_chat/ronda3_estmat_2026-12-05.md`. G.11 queda cumplida con esa auditoría.
+- [ ] R3.1 **`verificar-enunciados` sin falsos positivos:**
+      - reconocer `1 − Φ(x) = v` y `1-\Phi(x)`;
+      - leer notación científica (`1.87 \times 10^{-8}`);
+      - si `|dif|` ≤ media unidad del último decimal reportado, es correcto, aunque el error
+        relativo pase de 1 % (redondeo).
+
+      *Acepta:* los 3 casos de la bitácora pasan como correctos y los dos binomiales del fixture
+      siguen marcados incorrectos.
+- [ ] R3.2 **Puntos redondos:** el armado reparte puntos enteros (múltiplos de 5 si todos los
+      puntos del molde lo son) con el método del mayor residuo, conservando el total y los
+      `restricciones.puntos`.
+      *Acepta:* ningún simulacro de estmat tiene puntos con decimales; el total es 100 y T = 20.
+- [ ] R3.3 **Cobertura de verificación de la guía completa:** `validar-guia --completa` cuenta los
+      resultados numéricos en las soluciones de `cap_simulado.tex` y en los ejemplos sin
+      `\verificado`, y los reporta como `sin_verificar`.
+      *Acepta:* sobre la guía de Claude de la ronda 3 (fixture), la P5(b) aparece sin verificar.
+- [ ] R3.4 **Consenso con segmentaciones distintas:** si más del 20 % de los ids de examen no se
+      comparten, `consenso` lo marca como causa probable del bajo α y lista los documentos con
+      segmentación distinta.
+
 ## Fase 3: Extracción y etiquetado de calidad
 
 - [x] 3.1 `acuerdo`: α de Krippendorff ordinal entre las dos pasadas del paso 5.2 (y contra
