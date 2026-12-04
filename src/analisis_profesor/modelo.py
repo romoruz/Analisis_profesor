@@ -936,6 +936,8 @@ def construir_cfg_desde_etiquetas(
     Regla para `material`: 2 puntos por ejercicio de tarea del alcance repartidos entre sus
     incisos, +1 si el ejercicio se repite en una tarea posterior (detectado vía
     `04_similitud.json` o `fuente`), 1 por lámina/clase del alcance y 0.5 si `examinable=False`.
+    Para `parcial = "final"` con moldes de múltiples parciales (`docs/METODOLOGIA_ESTADISTICA.md`
+    §5), cada examen del parcial `p` recibe peso `|molde| / (|P| * n_p)` en `molde`.
 
     Diferencia conocida frente a `legacy/.../sistemas_dinamicos_ii/src/config_parcial3.py`:
     `05_etiquetas.csv` no incluye columna `seccion` ni descuentos manuales por antigüedad a la
@@ -1003,18 +1005,38 @@ def construir_cfg_desde_etiquetas(
         preguntas_examen.append((et, doc_id, fecha or "9999-99-99", parcial))
 
     objetivo = config.get("objetivo", {})
+    parcial_obj = str(objetivo.get("parcial", "")).strip().upper()
     molde_cfg = [m for m in objetivo.get("molde", []) if m]
     if molde_cfg:
         molde_docs = set(molde_cfg)
     else:
-        parcial_obj = str(objetivo.get("parcial", "")).upper()
         molde_docs = {
             doc_id
             for doc_id, (_f, par) in examenes_meta.items()
             if not parcial_obj or par.upper() == parcial_obj
         }
+        if not molde_docs and parcial_obj == "FINAL":
+            molde_docs = set(examenes_meta)
 
-    molde: Counter[str] = Counter()
+    pesos_molde_doc: dict[str, float] = {}
+    ponderar_final = False
+    if parcial_obj == "FINAL":
+        docs_por_parcial: dict[str, list[str]] = {}
+        for doc_id in sorted(molde_docs):
+            if doc_id not in examenes_meta:
+                continue
+            par_doc = examenes_meta[doc_id][1].strip().upper() or doc_id.upper()
+            docs_por_parcial.setdefault(par_doc, []).append(doc_id)
+        n_parciales = len(docs_por_parcial)
+        if n_parciales > 1:
+            n_docs_molde = sum(len(ds) for ds in docs_por_parcial.values())
+            ponderar_final = True
+            for ds in docs_por_parcial.values():
+                peso_p = n_docs_molde / (n_parciales * len(ds))
+                for d_id in ds:
+                    pesos_molde_doc[d_id] = peso_p
+
+    molde: dict[str, float | int] = {}
     ya_visto = objetivo.get("ya_examinado_este_semestre", [])
     rotacion_set: set[str] = {k for k in ya_visto if k in k_set}
     semestre_cfg = str(config.get("semestre", ""))
@@ -1034,7 +1056,12 @@ def construir_cfg_desde_etiquetas(
         if et.arquetipo not in k_set:
             continue
         if doc_id in molde_docs:
-            molde[et.arquetipo] += 1
+            if ponderar_final:
+                molde[et.arquetipo] = float(molde.get(et.arquetipo, 0.0)) + pesos_molde_doc.get(
+                    doc_id, 1.0
+                )
+            else:
+                molde[et.arquetipo] = int(molde.get(et.arquetipo, 0)) + 1
         elif examen_en_semestre_actual(
             fecha,
             semestre=semestre_cfg,
@@ -1174,7 +1201,11 @@ def construir_cfg_desde_etiquetas(
     cfg_salida = {
         "arquetipos": {k: (arquetipos_cfg[k][0], arquetipos_cfg[k][1]) for k in arquetipos_cfg},
         "material": {k: round(material[k], 4) for k in arquetipos_cfg if material[k] > 0},
-        "molde": {k: molde[k] for k in arquetipos_cfg if molde[k] > 0},
+        "molde": {
+            k: (round(molde[k], 4) if ponderar_final else molde[k])
+            for k in arquetipos_cfg
+            if molde.get(k, 0) > 0
+        },
         "pi_molde": pi_molde,
         "rotacion": sorted(rotacion_set),
         "rho": float(modelo_cfg.get("rho", 0.6)),
