@@ -897,8 +897,10 @@ def derivar_puntos_molde(
         doc_id, tipo_doc, _f, _p = _clasificar_item(et, items_por_id)
         if tipo_doc != "examen" or (molde_set and doc_id not in molde_set):
             continue
-        total_pregs_doc[doc_id] += 1
         it = items_por_id.get(et.item_id)
+        if it is not None and it.optativa:
+            continue
+        total_pregs_doc[doc_id] += 1
         if it is None or it.puntos_max is None or it.puntos_max <= 0:
             continue
         pts = float(it.puntos_max)

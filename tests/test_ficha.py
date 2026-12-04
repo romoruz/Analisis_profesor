@@ -228,6 +228,46 @@ def test_ficha_tecnica_estmat_con_grupos_y_restricciones(tmp_path: Path):
             )
     escribir_etiquetas(carpeta / "05_etiquetas.csv", etiquetas, rasgos_cfg)
 
+    # Modificamos estmat sintético para que las tareas NO tengan `nivel` (como en datos reales)
+    # y dependan de `04_similitud.json` para clasificar casi copias y adaptaciones.
+    etiquetas_sin_nivel_tarea: list[Etiqueta] = []
+    for k in arqs:
+        etiquetas_sin_nivel_tarea.append(
+            Etiqueta(item_id=f"B1:{k}1", arquetipo=k, rasgos=dict(base_vals))
+        )
+        etiquetas_sin_nivel_tarea.append(
+            Etiqueta(item_id=f"B1:{k}2", arquetipo=k, rasgos=dict(base_vals))
+        )
+        etiquetas_sin_nivel_tarea.append(
+            Etiqueta(item_id=f"B2:{k}1", arquetipo=k, rasgos=dict(base_vals))
+        )
+        etiquetas_sin_nivel_tarea.append(
+            Etiqueta(item_id=f"B3:{k}1", arquetipo=k, rasgos=dict(base_vals))
+        )
+    etiquetas_sin_nivel_tarea.extend(
+        et for et in etiquetas if et.item_id.startswith(("P1_", "P2_"))
+    )
+    escribir_etiquetas(carpeta / "05_etiquetas.csv", etiquetas_sin_nivel_tarea, rasgos_cfg)
+
+    sim_04 = {
+        "umbral_copia": 0.5,
+        "linea_base": {"n_items": 20, "n_pares": 190, "media": 0.1, "p95": 0.24},
+        "preguntas_examen": {
+            "P1_2022:Q2": {
+                "mas_parecidos": [["B1:A2", 0.72], ["B2:A1", 0.35], ["B3:A1", 0.12]],
+                "clasificacion": "casi copia",
+                "linea_base_p95": 0.24,
+            },
+            "P2_2026:Q5": {
+                "mas_parecidos": [["B2:G1", 0.41], ["B1:C2", 0.61], ["B2:E1", 0.29]],
+                "clasificacion": "adaptación",
+                "linea_base_p95": 0.24,
+            },
+        },
+        "tareas_entre_si": {},
+    }
+    (carpeta / "04_similitud.json").write_text(json.dumps(sim_04), encoding="utf-8")
+
     calcular_dificultad("estmat", raiz_trabajo=raiz, semilla=2026)
     calcular_modelo(
         "estmat",
@@ -250,3 +290,105 @@ def test_ficha_tecnica_estmat_con_grupos_y_restricciones(tmp_path: Path):
     assert "casi copias (`B1:A2`)" in linea_a
     assert "adaptaciones (`B2:A1`)" in linea_a
     assert "resto (`B3:A1`)" in linea_a
+    for arq_req in ("C", "E", "G"):
+        linea_k = next(ln for ln in texto.splitlines() if ln.startswith(f"- **{arq_req}:**"))
+        assert "casi copias (—), adaptaciones (—)" not in linea_k
+
+
+def test_ficha_puntos_total_aviso_optativas_y_segmentacion(tmp_path: Path):
+    from analisis_profesor.ficha import generar_ficha_tecnica
+    from analisis_profesor.segmentacion import segmentar_carpeta
+
+    raiz = tmp_path / "trabajo"
+    carpeta = raiz / "opt"
+    (carpeta / "02_texto").mkdir(parents=True)
+    # 1) Examen con pregunta optativa segmentada: no debe inflar el total (queda en 100)
+    (carpeta / "02_texto" / "P1_2026-04-01.md").write_text(
+        "# Materia - P1 - 2026-04-01\n"
+        "tipo: examen\n"
+        "duracion_min: 90\n\n"
+        "## Pregunta 1 (25 puntos)\nP1.\n\n"
+        "## Pregunta 2 (25 puntos)\nP2.\n\n"
+        "## Pregunta 3 (25 puntos)\nP3.\n\n"
+        "## Pregunta 4 (25 puntos)\nP4.\n\n"
+        "## Pregunta 5 (20 puntos, optativa)\nExtra optativa.\n",
+        encoding="utf-8",
+    )
+    items_seg = segmentar_carpeta("opt", raiz_trabajo=raiz)
+    q5 = next(it for it in items_seg if it.id == "P1_2026-04-01:Q5")
+    assert q5.optativa is True
+    assert next(it for it in items_seg if it.id == "P1_2026-04-01:Q4").optativa is False
+    # La optativa Q5 tampoco infla la suma del molde en modelo/plan
+    from analisis_profesor.modelo import derivar_puntos_molde
+
+    ets_opt = [
+        Etiqueta(item_id=f"P1_2026-04-01:Q{i}", arquetipo=arq, nivel="nueva")
+        for i, arq in enumerate(("A", "B", "C", "D", "E"), start=1)
+    ]
+    molde_opt = derivar_puntos_molde(
+        items_seg, ets_opt, ["P1_2026-04-01"], ["A", "B", "C", "D", "E"]
+    )
+    assert molde_opt["total"] == 100.0
+
+    # 2) Caso sin puntos_total en materia.toml y moldes sumando 120 (sin marca optativa) -> aviso
+    raiz2 = tmp_path / "trab_aviso"
+    c2 = raiz2 / "aviso"
+    (c2 / "02_texto").mkdir(parents=True)
+    (c2 / "02_texto" / "P1_2026-04-01.md").write_text(
+        "# Materia - P1 - 2026-04-01\n"
+        "tipo: examen\n"
+        "duracion_min: 90\n\n"
+        "## Pregunta 1 (30 puntos)\nP1.\n\n"
+        "## Pregunta 2 (30 puntos)\nP2.\n\n"
+        "## Pregunta 3 (30 puntos)\nP3.\n\n"
+        "## Pregunta 4 (30 puntos)\nP4.\n",
+        encoding="utf-8",
+    )
+    segmentar_carpeta("aviso", raiz_trabajo=raiz2)
+    toml_base = (
+        'id = "aviso"\n'
+        'nombre = "Aviso Optativas"\n'
+        'semestre = "2026-I"\n\n'
+        "[objetivo]\n"
+        'parcial = "P1"\n'
+        'molde = ["P1_2026-04-01"]\n\n'
+        "[formato]\n"
+        'preguntas = { "4" = 1.0 }\n'
+        "minutos = [60, 120]\n\n"
+        "[arquetipos]\n"
+        'A = ["A", 20]\n'
+        'B = ["B", 20]\n'
+        'C = ["C", 20]\n'
+        'D = ["D", 20]\n'
+    )
+    (c2 / "materia.toml").write_text(toml_base, encoding="utf-8")
+    cfg2 = leer_config_materia(c2)
+    rasgos_b = {r: b for r, (_w, b, _mx) in cfg2["rasgos"].items()}
+    ets2 = [
+        Etiqueta(item_id="P1_2026-04-01:Q1", arquetipo="A", nivel="nueva", rasgos=rasgos_b),
+        Etiqueta(item_id="P1_2026-04-01:Q2", arquetipo="B", nivel="nueva", rasgos=rasgos_b),
+        Etiqueta(item_id="P1_2026-04-01:Q3", arquetipo="C", nivel="nueva", rasgos=rasgos_b),
+        Etiqueta(item_id="P1_2026-04-01:Q4", arquetipo="D", nivel="nueva", rasgos=rasgos_b),
+    ]
+    escribir_etiquetas(c2 / "05_etiquetas.csv", ets2, cfg2["rasgos"])
+    calcular_dificultad("aviso", raiz_trabajo=raiz2, semilla=2026)
+    calcular_modelo(
+        "aviso", raiz_trabajo=raiz2, semilla=2026, n_simulaciones=200, n_rejilla=20, n_sorteos=1
+    )
+    calcular_plan("aviso", raiz_trabajo=raiz2)
+    f_aviso = generar_ficha_tecnica("aviso", raiz_trabajo=raiz2).read_text(encoding="utf-8")
+    assert "los moldes suman 120; ¿hay preguntas optativas?" in f_aviso
+
+    # 3) Con puntos_total = 100 en materia.toml -> manda 100 sobre 120 y desaparece el aviso
+    (c2 / "materia.toml").write_text(
+        toml_base.replace("minutos = [60, 120]", "minutos = [60, 120]\npuntos_total = 100"),
+        encoding="utf-8",
+    )
+    plan_fijo = calcular_plan("aviso", raiz_trabajo=raiz2)
+    assert plan_fijo["total_puntos_esperados"] == 100.0
+    f_sin_aviso = generar_ficha_tecnica("aviso", raiz_trabajo=raiz2).read_text(encoding="utf-8")
+    assert "los moldes suman" not in f_sin_aviso
+    assert "| 100 |" in f_sin_aviso
+
+    proto = (RAIZ / "PROTOCOLO.md").read_text(encoding="utf-8")
+    assert "(optativa)" in proto

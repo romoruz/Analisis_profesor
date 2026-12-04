@@ -257,7 +257,10 @@ def armar_simulacros(
     }
     puntos_molde = _cargar_puntos_molde_respaldo(base, mod, cfg_materia)
     mediana_por_arq = puntos_molde.get("por_arquetipo") or {}
-    total_molde = puntos_molde.get("total")
+    puntos_total_cfg = cfg_materia["formato"].get("puntos_total")
+    total_molde = (
+        float(puntos_total_cfg) if puntos_total_cfg is not None else puntos_molde.get("total")
+    )
     rng = _crear_rng_armado(semilla, usar_numpy=usar_numpy)
     usados: set[str] = set()
     familias: set[str] = set()

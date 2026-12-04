@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from analisis_profesor.armado import _cargar_puntos_molde_respaldo
 from analisis_profesor.config import leer_config_materia
 from analisis_profesor.esquemas import Etiqueta, Item, leer_jsonl
 from analisis_profesor.etiquetas import leer_etiquetas
@@ -75,14 +76,20 @@ def _ejercicios_prioritarios(
     similitud: Mapping[str, Any] | None,
 ) -> dict[str, dict[str, list[str]]]:
     sim_examen = (similitud or {}).get("preguntas_examen") or {}
-    sim_tareas = (similitud or {}).get("tareas_entre_si") or {}
-    clasif_sim: dict[str, str] = {}
-    for q_id, info in sim_examen.items():
-        if isinstance(info, Mapping) and info.get("clasificacion"):
-            clasif_sim[str(q_id)] = str(info["clasificacion"])
-    for t_id, info in sim_tareas.items():
-        if isinstance(info, Mapping) and info.get("clasificacion"):
-            clasif_sim.setdefault(str(t_id), str(info["clasificacion"]))
+    umbral_copia = float((similitud or {}).get("umbral_copia", 0.5))
+    p95_base = float(((similitud or {}).get("linea_base") or {}).get("p95", 0.0))
+
+    max_sim_tarea: dict[str, float] = {}
+    for info in sim_examen.values():
+        if not isinstance(info, Mapping):
+            continue
+        for pareja in info.get("mas_parecidos") or ():
+            if not isinstance(pareja, Sequence) or isinstance(pareja, str) or len(pareja) < 2:
+                continue
+            cand_id = str(pareja[0])
+            sim_val = float(pareja[1])
+            if sim_val > max_sim_tarea.get(cand_id, -1.0):
+                max_sim_tarea[cand_id] = sim_val
 
     et_pasada1 = [
         et for et in etiquetas if et.pasada == 1 and et.arquetipo not in ("", "-")
@@ -112,20 +119,30 @@ def _ejercicios_prioritarios(
                 if f_id and f_id.lower() not in ("clase", "ninguna", "-"):
                     _agregar(fuentes, f_id)
 
-        for et in ets_k:
-            if _es_item_examen(et, items_por_id):
-                continue
-            niv = "adaptación" if et.nivel == "adaptacion" else et.nivel
-            if not niv:
-                niv = clasif_sim.get(et.item_id, "")
-            if niv == "casi copia":
-                _agregar(casi_copias, et.item_id)
-            elif niv == "adaptación":
-                _agregar(adaptaciones, et.item_id)
+        tareas_k = [et for et in ets_k if not _es_item_examen(et, items_por_id)]
+        candidatos_sim: list[tuple[float, str, str]] = []
+        for et in tareas_k:
+            if et.item_id in max_sim_tarea:
+                sim_val = max_sim_tarea[et.item_id]
+                if sim_val > umbral_copia:
+                    candidatos_sim.append((sim_val, "casi copia", et.item_id))
+                elif sim_val > p95_base:
+                    candidatos_sim.append((sim_val, "adaptación", et.item_id))
+            elif et.nivel:
+                niv = "adaptación" if et.nivel == "adaptacion" else et.nivel
+                if niv in ("casi copia", "adaptación"):
+                    candidatos_sim.append((0.0, niv, et.item_id))
 
-        for et in ets_k:
-            if not _es_item_examen(et, items_por_id):
-                _agregar(resto, et.item_id)
+        for _, niv, item_id in sorted(
+            candidatos_sim, key=lambda par: (-par[0], par[2])
+        ):
+            if niv == "casi copia":
+                _agregar(casi_copias, item_id)
+            elif niv == "adaptación":
+                _agregar(adaptaciones, item_id)
+
+        for et in tareas_k:
+            _agregar(resto, et.item_id)
 
         salida[k] = {
             "fuentes_examen": fuentes,
@@ -231,6 +248,25 @@ def generar_ficha_tecnica(
     ob_txt = "; ".join(partes_ob) if partes_ob else "—"
     lineas.append(f"| Examen completo | {preg_txt} | {pts_txt} | {min_txt} | {ob_txt} |")
 
+    pts_total_cfg = cfg.get("formato", {}).get("puntos_total")
+    mediana_molde = _cargar_puntos_molde_respaldo(base, mod, cfg).get("total")
+    if (
+        pts_total_cfg is None
+        and mediana_molde is not None
+        and abs(float(mediana_molde) - 10.0) > 1e-6
+        and abs(float(mediana_molde) - 100.0) > 1e-6
+    ):
+        lineas.extend(
+            [
+                "",
+                (
+                    f"> Aviso: los moldes suman {_fmt_num(float(mediana_molde))}; "
+                    "¿hay preguntas optativas? Márcalas con `(optativa)` o fija "
+                    "`formato.puntos_total` en `materia.toml`."
+                ),
+            ]
+        )
+
     lineas.extend(
         [
             "",
@@ -260,7 +296,7 @@ def generar_ficha_tecnica(
     for k in sorted(k_lista, key=lambda x: (-float(p_base.get(x, 0.0)), x)):
         ic_txt = f"[{p_q05[k]:.3f}, {p_q95[k]:.3f}]" if k in p_q05 and k in p_q95 else "—"
         sens_txt = f"[{p_min[k]:.3f}, {p_max[k]:.3f}]" if k in p_min and k in p_max else "—"
-        pts_k_txt = _fmt_num(pts_por_k[k]) if k in pts_por_k else "—"
+        pts_k_txt = f"{float(pts_por_k[k]):.1f}" if k in pts_por_k else "—"
         niv_k = niv_por_k.get(k, "—")
         dif_k_txt = (
             _fmt_num(dif_obj[k]["objetivo"])

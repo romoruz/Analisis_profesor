@@ -110,6 +110,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     s_plan = sub.add_parser("plan", help="07_modelo.json + 06_dificultad.json -> 11_plan.json")
     s_plan.add_argument("materia", help="id de la materia en trabajo/<id>/")
+    s_plan.add_argument(
+        "--ponderar-desempeno",
+        action="store_true",
+        help="multiplica puntos esperados por (1 + fracción perdida) si hay calificaciones",
+    )
     s_ficha = sub.add_parser("ficha", help="JSONs -> entregables/FICHA_TECNICA.md")
     s_ficha.add_argument("materia", help="id de la materia en trabajo/<id>/")
     for nombre, (_fase, ayuda) in PENDIENTES.items():
@@ -415,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         from analisis_profesor.plan import calcular_plan
 
-        res = calcular_plan(a.materia)
+        res = calcular_plan(a.materia, ponderar_desempeno=a.ponderar_desempeno)
         print(
             f"Plan de estudio guardado en trabajo/{a.materia}/11_plan.json "
             f"(R={res['n_simulaciones']}, horas={res['horas_totales']:.1f}, "

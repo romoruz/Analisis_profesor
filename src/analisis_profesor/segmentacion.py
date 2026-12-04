@@ -6,7 +6,11 @@ from pathlib import Path
 
 from analisis_profesor.esquemas import Item, escribir_jsonl
 
-_PATRON_PREGUNTA = r"^##\s+Pregunta\s+(\d+)(?:\s*\((\d+(?:\.\d+)?)\s*(?:puntos?|pts?\.?)\))?\s*$"
+_PATRON_PREGUNTA = (
+    r"^##\s+Pregunta\s+(\d+)"
+    r"(?:\s*\((\d+(?:\.\d+)?)\s*(?:puntos?|pts?\.?)(?:\s*,\s*(optativa))?\s*\)"
+    r"|\s*\((optativa)\))?\s*$"
+)
 _PATRON_EJERCICIO = r"^##\s+Ejercicio\s+(\d+[a-zA-Z]?)\b.*$"
 _PATRON_SECCION = r"^##\s+(.+?)\s*$"
 _PATRON_INCISO = r"^###\s+([a-z])\)\s*$"
@@ -98,6 +102,7 @@ def segmentar_documento(ruta: Path) -> list[Item]:
         for idx, (m, bloque) in enumerate(bloques):
             n = m.group(1)
             pts_max = float(m.group(2)) if m.group(2) else None
+            es_optativa = bool(m.group(3) or m.group(4))
             pts_obt = calificaciones[idx] if calificaciones is not None else None
             preg_id = f"{doc_id}:Q{n}"
             items.append(
@@ -112,6 +117,7 @@ def segmentar_documento(ruta: Path) -> list[Item]:
                     parcial=parcial,
                     puntos_max=pts_max,
                     puntos_obtenidos=pts_obt,
+                    optativa=es_optativa,
                 )
             )
             for inc_id, inc_texto in _partir_incisos(bloque):

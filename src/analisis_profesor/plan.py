@@ -53,6 +53,8 @@ def calcular_plan_desde_examenes(
     puntos_formato: Sequence[float] = (),
     mediana_por_arquetipo: Mapping[str, float] | None = None,
     total_molde: float | None = None,
+    fraccion_perdida_por_arquetipo: Mapping[str, float] | None = None,
+    ponderar_desempeno: bool = False,
     nivel_ic: float = 0.90,
     usar_scipy: bool | None = None,
 ) -> dict[str, Any]:
@@ -89,7 +91,16 @@ def calcular_plan_desde_examenes(
         combos_pts.append((cnt, total_combo, pts_combo))
 
     puntos_esp = {k: puntos_totales_arq[k] / n_sim for k in arquetipos}
+    frac_perd = fraccion_perdida_por_arquetipo or {}
+    if ponderar_desempeno:
+        pts_efectivos = {
+            k: puntos_esp[k] * (1.0 + max(0.0, float(frac_perd.get(k, 0.0))))
+            for k in arquetipos
+        }
+    else:
+        pts_efectivos = dict(puntos_esp)
     total_pts_esp = suma_total_examenes / n_sim
+    total_pts_efectivos = sum(pts_efectivos.values())
     horas_info = _resolver_horas_estudio(
         arquetipos, dificultad_por_arquetipo or {}, horas_config
     )
@@ -97,8 +108,8 @@ def calcular_plan_desde_examenes(
     ordenados = sorted(
         arquetipos.keys(),
         key=lambda k: (
-            -(puntos_esp[k] / horas_info[k][0]),
-            -puntos_esp[k],
+            -(pts_efectivos[k] / horas_info[k][0]),
+            -pts_efectivos[k],
             k,
         ),
     )
@@ -111,12 +122,12 @@ def calcular_plan_desde_examenes(
         estudiados.add(k)
         horas_k, dif_k, origen_h = horas_info[k]
         horas_acum += horas_k
-        pts_k = puntos_esp[k]
+        pts_k = pts_efectivos[k]
         pts_esp_acum += pts_k
 
-        if total_pts_esp > 0:
+        if total_pts_efectivos > 0:
             pct_acum = 100.0 if idx == len(ordenados) else round(
-                100.0 * pts_esp_acum / total_pts_esp, 2
+                100.0 * pts_esp_acum / total_pts_efectivos, 2
             )
         else:
             pct_acum = 0.0
@@ -145,7 +156,7 @@ def calcular_plan_desde_examenes(
                 "horas_acumuladas": round(horas_acum, 2),
                 "dificultad_media": round(dif_k, 2),
                 "origen_horas": origen_h,
-                "puntos_esperados": round(pts_k, 3),
+                "puntos_esperados": round(pts_k, 1),
                 "puntos_por_hora": round(pts_k / horas_k, 4),
                 "puntos_esperados_acumulados": round(pts_esp_acum, 2),
                 "pct_puntos_acumulado": pct_acum,
@@ -157,6 +168,7 @@ def calcular_plan_desde_examenes(
     return {
         "n_simulaciones": n_sim,
         "nivel_ic": nivel_ic,
+        "ponderado_por_desempeno": bool(ponderar_desempeno),
         "total_puntos_esperados": round(total_pts_esp, 2),
         "horas_totales": round(horas_acum, 2),
         "filas": filas,
@@ -203,10 +215,30 @@ def _reconstruir_cfg_modelo_desde_json(cfg_materia: Mapping, mod: Mapping) -> di
     return cfg_out
 
 
+def _extraer_fraccion_perdida(dif: Mapping[str, Any]) -> dict[str, float]:
+    desemp = dif.get("desempeno_por_arquetipo")
+    if desemp is None:
+        desemp = (dif.get("contra_calificaciones") or {}).get("por_arquetipo") or []
+    salida: dict[str, float] = {}
+    for row in desemp:
+        if not isinstance(row, Mapping):
+            continue
+        arq = str(row.get("arquetipo", ""))
+        if not arq:
+            continue
+        de_val = float(row.get("de") or 0.0)
+        if de_val > 0:
+            salida[arq] = max(0.0, float(row.get("puntos_perdidos") or 0.0) / de_val)
+        else:
+            salida[arq] = max(0.0, float(row.get("pct_perdido") or 0.0) / 100.0)
+    return salida
+
+
 def calcular_plan(
     materia: str,
     raiz_trabajo: Path | None = None,
     *,
+    ponderar_desempeno: bool = False,
     usar_numpy: bool | None = None,
     usar_scipy: bool | None = None,
 ) -> dict[str, Any]:
@@ -254,6 +286,11 @@ def calcular_plan(
         for k, v in (cfg_materia.get("restricciones", {}).get("puntos") or {}).items()
     }
     puntos_molde = _cargar_puntos_molde_respaldo(base, mod, cfg_materia)
+    puntos_total_cfg = cfg_materia["formato"].get("puntos_total")
+    total_molde = (
+        float(puntos_total_cfg) if puntos_total_cfg is not None else puntos_molde.get("total")
+    )
+    frac_perdida = _extraer_fraccion_perdida(dif) if ponderar_desempeno else {}
 
     arquetipos = cfg_materia.get("arquetipos") or cfg_modelo["arquetipos"]
     plan_res = calcular_plan_desde_examenes(
@@ -264,12 +301,19 @@ def calcular_plan(
         restricciones_puntos=rest_puntos,
         puntos_formato=puntos_cfg,
         mediana_por_arquetipo=puntos_molde.get("por_arquetipo") or {},
-        total_molde=puntos_molde.get("total"),
+        total_molde=total_molde,
+        fraccion_perdida_por_arquetipo=frac_perdida,
+        ponderar_desempeno=ponderar_desempeno,
         usar_scipy=usar_scipy,
     )
 
     n_molde = int(mod.get("n_examenes_molde", 0))
     avisos: list[str] = []
+    if ponderar_desempeno and not frac_perdida:
+        avisos.append(
+            "No hay calificaciones en 06_dificultad.json; "
+            "--ponderar-desempeno no modifica el orden."
+        )
     if not ruta_dif.is_file():
         avisos.append("Falta 06_dificultad.json; las horas por defecto usan dificultad_media=0.0.")
     else:
