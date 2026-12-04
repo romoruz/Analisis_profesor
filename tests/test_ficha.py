@@ -106,13 +106,19 @@ def test_ficha_tecnica_mini_con_calificaciones_y_cli(
     )
     calcular_plan("mini", raiz_trabajo=raiz)
 
-    ruta_ficha = generar_ficha_tecnica("mini", raiz_trabajo=raiz)
+    ruta_ficha = generar_ficha_tecnica("mini", raiz_trabajo=raiz, fecha="2026-12-04")
     assert ruta_ficha == carpeta / "entregables" / "FICHA_TECNICA.md"
     assert ruta_ficha.is_file()
 
     texto = ruta_ficha.read_text(encoding="utf-8")
+    generar_ficha_tecnica("mini", raiz_trabajo=raiz, fecha="2026-12-04")
+    assert ruta_ficha.read_text(encoding="utf-8") == texto
     _verificar_secciones_1_a_7(texto)
     _verificar_numeros_en_jsons(carpeta, ruta_ficha)
+
+    mod = json.loads((carpeta / "07_modelo.json").read_text(encoding="utf-8"))
+    for k in mod["K"]:
+        assert f"| {k} | {mod['nombres'][k]} | {mod['p_base'][k]:.3f} |" in texto
 
     # Verifica orden de prioridad en sección 6 para A: T1:1 es fuente de examen, T2:3 es resto
     linea_a = next(ln for ln in texto.splitlines() if ln.startswith("- **A:**"))

@@ -14,6 +14,8 @@ from analisis_profesor.esquemas import Etiqueta, Item, leer_jsonl
 from analisis_profesor.etiquetas import leer_etiquetas
 from analisis_profesor.plan import calcular_plan
 
+VERSION_PROTOCOLO = 8
+
 
 def _fmt_num(val: float) -> str:
     return f"{float(val):g}"
@@ -189,8 +191,9 @@ def generar_ficha_tecnica(
         f"# Ficha técnica: {nombre_mat}, {parcial}",
         "",
         (
-            f"Generada el {fecha_txt} · protocolo v8 · {n_molde} exámenes molde · "
-            f"modelo {expl_txt}. Las probabilidades salen de {n_sim} exámenes simulados "
+            f"Generada el {fecha_txt} · protocolo v{VERSION_PROTOCOLO} · "
+            f"{n_molde} exámenes molde · modelo {expl_txt}. "
+            f"Las probabilidades salen de {n_sim} exámenes simulados "
             f"(semilla {semilla})."
         ),
         "",
