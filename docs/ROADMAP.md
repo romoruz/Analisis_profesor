@@ -255,7 +255,7 @@ Datos de aceptación:
       casi copias → adaptaciones → resto.
       *Acepta:* se genera para SD-II, `mini` y estmat; un test confirma que cada número de la
       ficha está en algún JSON de entrada.
-- [ ] G.9 `validar-guia --completa`: revisa los `.tex` de la guía completa.
+- [x] G.9 `validar-guia --completa`: revisa los `.tex` de la guía completa.
       - Cada `\begin{enelexamen}{p}{ids}` tiene la p de la ficha (±0.011) e ids que existen.
       - Cada `ejemplo` con id de examen cita un id existente.
       - El número de `\verificado` es ≤ los bloques OK de `10_verificacion_guia.md`.
