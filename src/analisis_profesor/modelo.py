@@ -359,6 +359,29 @@ def _resolver_grupos(
     return nombres, arqs_por_grupo, indices
 
 
+def calcular_esperadas_por_unidad(
+    modelo_json: Mapping,
+    unidades: Mapping[str, Sequence[str]],
+) -> dict[str, dict]:
+    """Suma `p_base` por unidad del temario desde un `07_modelo.json` ya calculado.
+
+    Fuente: `docs/ROADMAP.md` §H.1 y `docs/pruebas_chat/estmat_gemini_2026-12-01.md`: dado que
+    cada examen simulado sortea arquetipos sin reemplazo, la media esperada por unidad es
+    $\\sum_{k \\in U} p_{\\text{base}}(k)$.
+    """
+    p_base = modelo_json.get("p_base") or {}
+    salida: dict[str, dict] = {}
+    for nom, lista in unidades.items():
+        arqs = [str(k) for k in lista if str(k) in p_base]
+        if not arqs:
+            continue
+        salida[str(nom)] = {
+            "arquetipos": arqs,
+            "media": round(sum(float(p_base[k]) for k in arqs), 3),
+        }
+    return salida
+
+
 def _cuantiles_muestras(
     muestras: Sequence[Sequence[float]], n_cols: int, *, usar_np: bool
 ) -> tuple[list[float], list[float], list[float]]:
@@ -609,6 +632,26 @@ def corre(
         "avisos_modelo": avisos_modelo,
         "p_base": {k: round(float(v), 3) for k, v in zip(k_lista, base, strict=True)},
     }
+    u_raw = cfg.get("unidades") or {}
+    k_idx = {k: i for i, k in enumerate(k_lista)}
+    u_nombres: list[str] = []
+    u_arqs: list[list[str]] = []
+    u_indices: list[list[int]] = []
+    for nom_u, lst_u in u_raw.items():
+        arqs_u = [str(k) for k in lst_u if str(k) in k_idx]
+        if arqs_u:
+            u_nombres.append(str(nom_u))
+            u_arqs.append(arqs_u)
+            u_indices.append([k_idx[k] for k in arqs_u])
+    esperadas_u: dict[str, dict] = {
+        nom_u: {
+            "arquetipos": arqs_u,
+            "media": round(sum(float(base[j]) for j in idxs_u), 3),
+        }
+        for nom_u, arqs_u, idxs_u in zip(u_nombres, u_arqs, u_indices, strict=True)
+    }
+    if esperadas_u:
+        out["esperadas_por_unidad"] = esperadas_u
     p_grupos: dict[str, dict] = {
         nom: {
             "arquetipos": arqs_g,
@@ -655,6 +698,16 @@ def corre(
             for nom, lo_g, hi_g in zip(g_nombres, gq05, gq95, strict=True):
                 p_grupos[nom]["p_q05"] = round(float(lo_g), 3)
                 p_grupos[nom]["p_q95"] = round(float(hi_g), 3)
+
+        if u_nombres and q_muestras:
+            q_unidades = [
+                [sum(float(fila[j]) for j in idxs_u) for idxs_u in u_indices]
+                for fila in q_muestras
+            ]
+            uq05, uq95, _ = _cuantiles_muestras(q_unidades, len(u_nombres), usar_np=usar_np)
+            for nom_u, lo_u, hi_u in zip(u_nombres, uq05, uq95, strict=True):
+                esperadas_u[nom_u]["q05"] = round(float(lo_u), 3)
+                esperadas_u[nom_u]["q95"] = round(float(hi_u), 3)
 
         dem_arqs_list = list(cfg.get("demostracion", {}).get("arquetipos", []))
         dem_set = set(dem_arqs_list)
@@ -1219,6 +1272,14 @@ def construir_cfg_desde_etiquetas(
         cfg_salida["restricciones"] = restricciones_out
     if grupos_out:
         cfg_salida["grupos"] = grupos_out
+    unidades_raw = config.get("unidades") or {}
+    unidades_out = {
+        str(nom): [str(k) for k in lst if str(k) in k_set]
+        for nom, lst in unidades_raw.items()
+    }
+    unidades_out = {nom: arqs for nom, arqs in unidades_out.items() if arqs}
+    if unidades_out:
+        cfg_salida["unidades"] = unidades_out
     puntos_molde = derivar_puntos_molde(
         items, [et for et, *_ in primera_pasada], molde_docs, k_set
     )
@@ -1240,6 +1301,7 @@ def construir_cfg_desde_etiquetas(
         "niveles": {k: round(v, 4) for k, v in niveles_probs.items()},
         "restricciones": restricciones_out,
         "grupos": grupos_out,
+        "unidades": unidades_out,
         "puntos_molde": puntos_molde,
     }
     return cfg_salida, resumen_derivacion

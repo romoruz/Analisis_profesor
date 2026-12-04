@@ -352,6 +352,25 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
         str(nom): [str(k) for k in (vals if isinstance(vals, (list, tuple)) else [vals])]
         for nom, vals in grupos_raw.items()
     }
+    unidades_raw = crudo.get("unidades") or {}
+    unidades: dict[str, list[str]] = {}
+    vistos_unidades: dict[str, str] = {}
+    for nom, vals in unidades_raw.items():
+        lista_u = [str(k) for k in (vals if isinstance(vals, (list, tuple)) else [vals])]
+        if arquetipos:
+            desconocidos_u = [k for k in lista_u if k not in arquetipos]
+            if desconocidos_u:
+                raise ValueError(
+                    f"Arquetipos desconocidos en [unidades.{nom}]: {desconocidos_u}"
+                )
+        for k in lista_u:
+            if k in vistos_unidades:
+                raise ValueError(
+                    f"Arquetipo duplicado en [unidades]: {k!r} en "
+                    f"{vistos_unidades[k]!r} y {str(nom)!r}"
+                )
+            vistos_unidades[k] = str(nom)
+        unidades[str(nom)] = lista_u
     horas_raw = crudo.get("horas_estudio") or {}
     horas_estudio: dict[str, float] = {}
     for k_h, val_h in horas_raw.items():
@@ -374,5 +393,6 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
         "modelo": modelo,
         "restricciones": restricciones,
         "grupos": grupos,
+        "unidades": unidades,
         "horas_estudio": horas_estudio,
     }

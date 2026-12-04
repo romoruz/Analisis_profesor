@@ -294,6 +294,13 @@ def test_ficha_tecnica_estmat_con_grupos_y_restricciones(tmp_path: Path):
         linea_k = next(ln for ln in texto.splitlines() if ln.startswith(f"- **{arq_req}:**"))
         assert "casi copias (—), adaptaciones (—)" not in linea_k
 
+    # H.1: `07_modelo.json` contiene `esperadas_por_unidad` antes de la tabla de arquetipos
+    mod_est = json.loads((carpeta / "07_modelo.json").read_text(encoding="utf-8"))
+    esp_u = mod_est["esperadas_por_unidad"]
+    assert set(esp_u) == set(cfg["unidades"])
+    assert 1.0 <= esp_u["contraste"]["q05"] <= esp_u["contraste"]["q95"] <= 2.0
+    assert texto.index("### Preguntas esperadas por unidad") < texto.index("| Tipo | Tema |")
+
 
 def test_ficha_puntos_total_aviso_optativas_y_segmentacion(tmp_path: Path):
     from analisis_profesor.ficha import generar_ficha_tecnica
@@ -392,3 +399,138 @@ def test_ficha_puntos_total_aviso_optativas_y_segmentacion(tmp_path: Path):
 
     proto = (RAIZ / "PROTOCOLO.md").read_text(encoding="utf-8")
     assert "(optativa)" in proto
+
+
+def test_unidades_config_modelo_y_bitacora_claude_gemini(tmp_path: Path):
+    from analisis_profesor.ficha import generar_ficha_tecnica
+
+    cfg_estmat = leer_config_materia(RAIZ / "materias" / "estmat" / "materia.toml")
+    assert cfg_estmat["unidades"]["contraste"] == ["H", "I", "J", "K"]
+    assert leer_config_materia(RAIZ / "materias" / "sd2" / "materia.toml")["unidades"] == {
+        "potencial": ["A"],
+        "bifurcacion": ["B", "C", "E"],
+        "polares": ["D"],
+        "orbitas_periodicas": ["F"],
+        "demostraciones": ["G", "H"],
+        "existencia_unicidad": ["I"],
+        "lyapunov": ["J"],
+    }
+
+    # Validación de [unidades]: arquetipo desconocido o duplicado falla
+    bad_toml = tmp_path / "bad.toml"
+    bad_toml.write_text(
+        '[arquetipos]\nA = ["A", 20]\n[unidades]\nu1 = ["Z"]\n', encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="unidades"):
+        leer_config_materia(bad_toml)
+
+    bad_toml.write_text(
+        '[arquetipos]\nA = ["A", 20]\n[unidades]\nu1 = ["A"]\nu2 = ["A"]\n', encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="unidades"):
+        leer_config_materia(bad_toml)
+
+    # Verifica sobre ambos 07_modelo.json históricos (Claude y Gemini) contra la bitácora (±0.01)
+    pred = json.loads(
+        (RAIZ / "predicciones" / "estmat" / "final_2026-12-01.json").read_text(encoding="utf-8")
+    )
+    bitacora = {
+        "claude": {
+            "teoria": 0.51,
+            "muestreo_suficiencia": 0.94,
+            "estimacion_puntual": 0.93,
+            "cicr_rao_blackwell": 0.52,
+            "intervalos": 0.94,
+            "contraste": 1.29,
+        },
+        "gemini": {
+            "teoria": 0.70,
+            "muestreo_suficiencia": 0.91,
+            "estimacion_puntual": 0.89,
+            "cicr_rao_blackwell": 0.73,
+            "intervalos": 1.43,
+            "contraste": 1.33,
+        },
+    }
+
+    for ia in ("claude", "gemini"):
+        raiz = tmp_path / ia
+        carp = raiz / "estmat"
+        carp.mkdir(parents=True)
+        arqs_ia = pred["corridas"][ia]["arquetipos"]
+        p_base_ia = pred["corridas"][ia]["p_base"]
+        mapa_u = pred["mapa_unidades"][ia]
+
+        lineas_toml = [
+            'id = "estmat"',
+            'nombre = "Estadística Matemática"',
+            'semestre = "Otoño 2026"',
+            "[objetivo]",
+            'parcial = "final"',
+            "[formato]",
+            'preguntas = { "5" = 0.6, "6" = 0.4 }'
+            if ia == "claude"
+            else 'preguntas = { "6" = 1.0 }',
+            "puntos_total = 100",
+            "[arquetipos]",
+            *[f'{k} = ["{v}", 30]' for k, v in arqs_ia.items()],
+            "[unidades]",
+            *[f"{u} = {json.dumps(lst)}" for u, lst in mapa_u.items()],
+        ]
+        (carp / "materia.toml").write_text("\n".join(lineas_toml) + "\n", encoding="utf-8")
+
+        # 07_modelo.json sin `esperadas_por_unidad` (formato previo a H.1)
+        mod_hist = {
+            "semilla": 2026,
+            "n_simulaciones": 20000,
+            "n_examenes_molde": 6,
+            "exploratorio": True,
+            "K": list(arqs_ia),
+            "nombres": arqs_ia,
+            "minutos": {k: 30.0 for k in arqs_ia},
+            "ventana_minutos": [120.0, 165.0],
+            "p_base": p_base_ia,
+            "p_q05": p_base_ia,
+            "p_q95": p_base_ia,
+            "p_min": pred["corridas"][ia]["p_min"],
+            "p_max": pred["corridas"][ia]["p_max"],
+            "combinaciones_top": [],
+            "p_grupos": {},
+        }
+        (carp / "07_modelo.json").write_text(json.dumps(mod_hist), encoding="utf-8")
+        (carp / "06_dificultad.json").write_text(
+            json.dumps({"objetivo": {k: {"objetivo": 2.0} for k in arqs_ia}}),
+            encoding="utf-8",
+        )
+        (carp / "11_plan.json").write_text(
+            json.dumps(
+                {
+                    "total_puntos_esperados": 100.0,
+                    "filas": [
+                        {
+                            "orden": i,
+                            "arquetipo": k,
+                            "horas": 2.0,
+                            "horas_acumuladas": 2.0 * i,
+                            "puntos_esperados": 10.0,
+                            "pct_puntos_acumulado": round(100.0 * i / len(arqs_ia), 2),
+                            "p_al_menos_50_pct": 0.5,
+                            "ic_p_al_menos_50_pct": [0.4, 0.6],
+                        }
+                        for i, k in enumerate(arqs_ia, start=1)
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        ruta_f = generar_ficha_tecnica("estmat", raiz_trabajo=raiz, fecha="2026-12-01")
+        ficha_txt = ruta_f.read_text(encoding="utf-8")
+        idx_unidad = ficha_txt.index("| Unidad |")
+        idx_arq = ficha_txt.index("| Tipo | Tema | p(sale) |")
+        assert idx_unidad < idx_arq
+
+        for u_nom, esp_bit in bitacora[ia].items():
+            fila_u = next(ln for ln in ficha_txt.splitlines() if ln.startswith(f"| {u_nom} |"))
+            valor = float(fila_u.split("|")[3].strip())
+            assert abs(valor - esp_bit) <= 0.01, f"{ia}/{u_nom}: {valor} vs {esp_bit}"
