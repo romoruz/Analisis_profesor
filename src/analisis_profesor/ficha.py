@@ -13,6 +13,7 @@ from analisis_profesor.armado import cargar_puntos_molde_respaldo
 from analisis_profesor.config import leer_config_materia
 from analisis_profesor.esquemas import Etiqueta, Item, leer_jsonl
 from analisis_profesor.etiquetas import leer_etiquetas
+from analisis_profesor.modelo import calcular_esperadas_por_unidad
 from analisis_profesor.plan import calcular_plan
 
 VERSION_PROTOCOLO = 8
@@ -272,6 +273,33 @@ def generar_ficha_tecnica(
         [
             "",
             "## 2. Temas",
+        ]
+    )
+    esp_unidades = mod.get("esperadas_por_unidad") or {}
+    if not esp_unidades and cfg.get("unidades"):
+        esp_unidades = calcular_esperadas_por_unidad(mod, cfg["unidades"])
+    if esp_unidades:
+        lineas.extend(
+            [
+                "### Preguntas esperadas por unidad",
+                "| Unidad | Tipos | Preguntas esperadas | Intervalo 90 % |",
+                "|---|---|---|---|",
+            ]
+        )
+        for nom_u, info_u in esp_unidades.items():
+            tipos_u = ", ".join(info_u.get("arquetipos", []))
+            ic_u = (
+                f"[{float(info_u['q05']):.3f}, {float(info_u['q95']):.3f}]"
+                if "q05" in info_u and "q95" in info_u
+                else "—"
+            )
+            lineas.append(
+                f"| {nom_u} | {tipos_u} | {float(info_u['media']):.3f} | {ic_u} |"
+            )
+        lineas.extend(["", "### Por tema (arquetipo)"])
+
+    lineas.extend(
+        [
             (
                 "| Tipo | Tema | p(sale) | Intervalo 90 % | Sensibilidad | Puntos esperados | "
                 "Nivel típico | Dificultad media | Evidencia |"

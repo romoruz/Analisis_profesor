@@ -52,3 +52,7 @@ semilla = 2026
 beta = 6
 suavizado = 0.3
 rho = 0.6
+
+# Agrupación del temario en unidades (arquetipos -> unidad; tabla en ficha)
+# [unidades]
+# unidad_1 = ["A", "B"]

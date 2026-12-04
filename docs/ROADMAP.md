@@ -279,7 +279,7 @@ coinciden por unidad en suficiencia, estimación puntual y contraste (diferencia
 preguntas), pero no en la p por arquetipo, ni en intervalos (0.49) ni en teoría y CICR (alrededor
 de 0.2).
 
-- [ ] H.1 **Unidades del temario:** `[unidades]` en `materia.toml` (arquetipo → unidad) y
+- [x] H.1 **Unidades del temario:** `[unidades]` en `materia.toml` (arquetipo → unidad) y
       `esperadas_por_unidad` en `07_modelo.json` (media e intervalo 90 %), que la ficha muestra
       antes que la tabla por arquetipo.
       *Acepta:* con los `07_modelo.json` de Claude y Gemini de estmat, la tabla coincide con la
