@@ -27,6 +27,9 @@ def _resolver_horas_estudio(
     `1 + dificultad_media / 2`).
     """
     cfg_h = {str(k): float(v) for k, v in (horas_config or {}).items()}
+    desconocidos = [k for k in cfg_h if k not in arquetipos]
+    if desconocidos:
+        raise ValueError(f"Arquetipos desconocidos en [horas_estudio]: {desconocidos}")
     salida: dict[str, tuple[float, float, str]] = {}
     for k in arquetipos:
         dif = float(dificultad_por_arquetipo.get(k, 0.0))
@@ -266,11 +269,25 @@ def calcular_plan(
     )
 
     n_molde = int(mod.get("n_examenes_molde", 0))
+    avisos: list[str] = []
+    if not ruta_dif.is_file():
+        avisos.append("Falta 06_dificultad.json; las horas por defecto usan dificultad_media=0.0.")
+    else:
+        horas_cfg = cfg_materia.get("horas_estudio") or {}
+        sin_dif = [
+            k for k in arquetipos if k not in horas_cfg and k not in dificultad_por_arq
+        ]
+        if sin_dif:
+            avisos.append(
+                f"Sin dificultad media en 06_dificultad.json para {sin_dif}; "
+                "usan dificultad_media=0.0."
+            )
     salida = {
         "materia": materia,
         "semilla": semilla,
         "n_examenes_molde": n_molde,
         "exploratorio": n_molde < 10,
+        "avisos": avisos,
         **plan_res,
         "procedencia": construir_procedencia(
             base,

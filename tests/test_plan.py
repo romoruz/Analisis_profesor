@@ -54,6 +54,16 @@ def test_plan_tres_arquetipos_calculado_a_mano():
     assert [f["pct_puntos_acumulado"] for f in filas] == [25.0, 62.5, 100.0]
     assert [f["p_al_menos_50_pct"] for f in filas] == [0.5, 1.0, 1.0]
 
+    plan_py = calcular_plan_desde_examenes(
+        examenes,
+        arquetipos=arquetipos,
+        dificultad_por_arquetipo=dificultad_media,
+        horas_config=horas_cfg,
+        total_molde=10.0,
+        usar_scipy=False,
+    )
+    assert plan == plan_py
+
     ic_c = [round(v, 4) for v in intervalo_jeffreys(2, 4, nivel=0.90)["ic"]]
     assert filas[0]["ic_p_al_menos_50_pct"] == ic_c
     assert filas[-1]["pct_puntos_acumulado"] == 100.0
@@ -153,6 +163,15 @@ def test_plan_sin_etiquetas_usa_parametros_derivados_y_horas_toml(
     )
     with pytest.raises(ValueError, match="horas_estudio"):
         leer_config_materia(carpeta)
+
+    from analisis_profesor.plan import calcular_plan_desde_examenes
+
+    with pytest.raises(ValueError, match="horas_estudio"):
+        calcular_plan_desde_examenes(
+            [["A", "B"]],
+            arquetipos={"A": ("A", 20.0), "B": ("B", 20.0)},
+            horas_config={"ZZ": 2.0},
+        )
 
 
 def test_plan_estmat_con_restricciones_y_puntos(tmp_path: Path):
