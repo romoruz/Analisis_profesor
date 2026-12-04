@@ -49,7 +49,7 @@ def test_plan_tres_arquetipos_calculado_a_mano():
     assert [f["horas"] for f in filas] == [1.0, 2.0, 4.0]
     assert [f["horas_acumuladas"] for f in filas] == [1.0, 3.0, 7.0]
     assert [f["origen_horas"] for f in filas] == ["materia.toml", "defecto", "defecto"]
-    assert [f["puntos_esperados"] for f in filas] == [2.5, 3.75, 3.75]
+    assert [f["puntos_esperados"] for f in filas] == [2.5, 3.8, 3.8]
     assert [f["puntos_por_hora"] for f in filas] == [2.5, 1.875, 0.9375]
     assert [f["pct_puntos_acumulado"] for f in filas] == [25.0, 62.5, 100.0]
     assert [f["p_al_menos_50_pct"] for f in filas] == [0.5, 1.0, 1.0]
@@ -227,3 +227,45 @@ def test_plan_estmat_con_restricciones_y_puntos(tmp_path: Path):
     por_arq = {f["arquetipo"]: f for f in plan["filas"]}
     assert por_arq["T"]["puntos_esperados"] == 20.0
     assert plan["filas"][-1]["pct_puntos_acumulado"] == 100.0
+
+
+def test_plan_puntos_total_toml_y_ponderar_desempeno(
+    mini_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from analisis_profesor.plan import calcular_plan
+
+    raiz = tmp_path / "trabajo"
+    carpeta = raiz / "mini"
+    shutil.copytree(mini_dir, carpeta)
+    ruta_toml = carpeta / "materia.toml"
+    ruta_toml.write_text(
+        ruta_toml.read_text(encoding="utf-8").replace(
+            "puntos_por_pregunta = [2.5, 2.5, 2.5, 2.5]",
+            "puntos_por_pregunta = []\npuntos_total = 100",
+        ),
+        encoding="utf-8",
+    )
+
+    calcular_dificultad("mini", raiz_trabajo=raiz, semilla=2026)
+    calcular_modelo(
+        "mini",
+        raiz_trabajo=raiz,
+        semilla=2026,
+        n_simulaciones=300,
+        n_rejilla=30,
+        n_sorteos=3,
+    )
+
+    plan_base = calcular_plan("mini", raiz_trabajo=raiz)
+    assert plan_base["total_puntos_esperados"] == 100.0
+    assert plan_base["ponderado_por_desempeno"] is False
+
+    # F perdió 80% (2.0/2.5) en mini y D perdió 0%, así que F sube su peso efectivo (1 + 0.8 = 1.8)
+    plan_pond = calcular_plan("mini", raiz_trabajo=raiz, ponderar_desempeno=True)
+    assert plan_pond["ponderado_por_desempeno"] is True
+    base_f = next(f for f in plan_base["filas"] if f["arquetipo"] == "F")
+    pond_f = next(f for f in plan_pond["filas"] if f["arquetipo"] == "F")
+    assert pond_f["puntos_esperados"] > base_f["puntos_esperados"]
+
+    monkeypatch.chdir(tmp_path)
+    assert main(["plan", "mini", "--ponderar-desempeno"]) == 0

@@ -17,6 +17,7 @@ ya_examinado_este_semestre = []
 preguntas = { "5" = 0.6, "6" = 0.4 }
 minutos = [120, 165]
 puntos_por_pregunta = []
+puntos_total = 100
 
 [arquetipos]
 T = ["Teoría: definiciones, opción múltiple, interpretación de conceptos (Parte I)", 20]

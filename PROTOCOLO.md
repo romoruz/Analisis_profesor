@@ -81,10 +81,11 @@ Enunciado con fórmulas en LaTeX: $\dot x = y - x(x^2+y^2)$.
 ### a)
 Inciso a.
 
-## Pregunta 2 (2.5 puntos)
+## Pregunta 2 (2.5 puntos, optativa)
 ...
 ```
 
+- Preguntas optativas o extra: si una pregunta de examen es optativa y no cuenta para la calificación total del examen, agrega `optativa` en el encabezado (`## Pregunta 5 (20 puntos, optativa)` o `## Pregunta 5 (optativa)`).
 - Incisos: usa siempre letras minúsculas (`### a)`, `### b)`), aunque el profesor numere con
   `(i)`, `(ii)` o `1)`, `2)`.
 - Tareas: igual, pero con `## Ejercicio N`; usa `### a)`, `### b)` solo cuando los incisos

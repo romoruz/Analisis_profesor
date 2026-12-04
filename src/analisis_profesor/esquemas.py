@@ -53,6 +53,7 @@ class Item:
     parcial: str = ""
     puntos_max: float | None = None
     puntos_obtenidos: float | None = None   # dato personal: no sale de trabajo/
+    optativa: bool = False
 
     def __post_init__(self):
         _en(self.tipo_doc, TIPOS_DOCUMENTO, "tipo_doc")

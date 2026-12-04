@@ -19,6 +19,7 @@ ya_examinado_este_semestre = []  # arquetipos que ya salieron (se castigan con r
 preguntas = { "4" = 1.0 }        # número de preguntas: peso
 minutos = []                     # vacío = [0.8·mín, 1.15·máx] de los exámenes molde
 puntos_por_pregunta = []
+# puntos_total = 100             # si se fija, manda sobre la mediana de los exámenes molde
 
 # Arquetipos: letra = ["descripción", minutos]
 [arquetipos]

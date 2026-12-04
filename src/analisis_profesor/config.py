@@ -316,10 +316,15 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
 
     formato_raw = crudo.get("formato") or {}
     preguntas_raw = formato_raw.get("preguntas") or {"4": 1.0}
+    puntos_total_raw = formato_raw.get("puntos_total")
+    puntos_total = float(puntos_total_raw) if puntos_total_raw is not None else None
+    if puntos_total is not None and puntos_total <= 0:
+        raise ValueError("formato.puntos_total debe ser > 0")
     formato = {
         "preguntas": {str(k): float(v) for k, v in preguntas_raw.items()},
         "minutos": [float(m) for m in formato_raw.get("minutos", [])],
         "puntos_por_pregunta": [float(p) for p in formato_raw.get("puntos_por_pregunta", [])],
+        "puntos_total": puntos_total,
     }
 
     modelo_raw = crudo.get("modelo") or {}
