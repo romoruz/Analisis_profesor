@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import inspect
 import math
+import numbers
 import random
+import warnings
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -26,6 +28,10 @@ except ImportError:  # pragma: no cover - entorno puro sin scipy
 from analisis_profesor.estadistica import intervalo_jeffreys
 
 
+def _es_escalar_real(val: Any) -> bool:
+    return isinstance(val, numbers.Real) and not isinstance(val, bool)
+
+
 def _requiere_scipy(nombre: str) -> tuple[Any, Any, Any]:
     if np is None or integrate is None or optimize is None:
         raise ImportError(
@@ -33,6 +39,41 @@ def _requiere_scipy(nombre: str) -> tuple[Any, Any, Any]:
             "(ejecuta en el entorno completo o sandbox mínimo)."
         )
     return np, integrate, optimize
+
+
+def _validar_intervalo_quad(a: float, b: float) -> tuple[float, float]:
+    lo, hi = float(a), float(b)
+    if math.isnan(lo) or math.isnan(hi):
+        raise ValueError(f"Intervalo inválido con NaN: a={a}, b={b}")
+    if lo > hi:
+        raise ValueError(f"Intervalo inválido: a={lo} > b={hi}")
+    return lo, hi
+
+
+def _integrar_quad(
+    sci_int: Any,
+    func: Callable[[float], float],
+    lo: float,
+    hi: float,
+    *,
+    etiqueta: str,
+) -> float:
+    avisos_int = getattr(sci_int, "IntegrationWarning", Warning)
+    with warnings.catch_warnings(record=True) as registro:
+        warnings.simplefilter("always", avisos_int)
+        val, err = sci_int.quad(func, lo, hi)
+    hubo_aviso_quad = any(issubclass(w.category, avisos_int) for w in registro)
+    if (
+        hubo_aviso_quad
+        or not math.isfinite(float(val))
+        or not math.isfinite(float(err))
+        or float(err) > max(1e-2, 1e-2 * abs(float(val)))
+    ):
+        raise ValueError(
+            f"{etiqueta}: la integral no convergió con precisión suficiente "
+            f"(val={val}, err={err})"
+        )
+    return float(val)
 
 
 def _a_lista_floats(val: float | Sequence[float] | Any) -> list[float]:
@@ -55,8 +96,8 @@ def cerca(
 
     Fuente: comparación numérica estándar con tolerancia absoluta (`abs(a - b) <= tol`).
     """
-    if tol < 0:
-        raise ValueError(f"tol debe ser >= 0 (llegó {tol})")
+    if tol < 0 or math.isnan(float(tol)):
+        raise ValueError(f"tol debe ser >= 0 y finito (llegó {tol})")
     va = _a_lista_floats(a)
     vb = _a_lista_floats(b)
     if len(va) != len(vb):
@@ -79,11 +120,9 @@ def integra_a_uno(
     Fuente: cuadratura adaptativa de Gauss-Kronrod (`scipy.integrate.quad`, Piessens et al. 1983).
     """
     _, sci_int, _ = _requiere_scipy("integra_a_uno")
-    lo, hi = float(a), float(b)
-    if lo > hi:
-        raise ValueError(f"Intervalo inválido: a={lo} > b={hi}")
-    val, _err = sci_int.quad(lambda x: float(f(x)), lo, hi)
-    return math.isfinite(val) and abs(float(val) - 1.0) <= tol
+    lo, hi = _validar_intervalo_quad(a, b)
+    val = _integrar_quad(sci_int, lambda x: float(f(x)), lo, hi, etiqueta="integra_a_uno")
+    return abs(val - 1.0) <= tol
 
 
 def momento(
@@ -97,13 +136,24 @@ def momento(
     Fuente: cuadratura adaptativa (`scipy.integrate.quad`, Piessens et al. 1983).
     """
     _, sci_int, _ = _requiere_scipy("momento")
-    lo, hi = float(a), float(b)
-    if lo > hi:
-        raise ValueError(f"Intervalo inválido: a={lo} > b={hi}")
-    if k < 0:
-        raise ValueError(f"k debe ser >= 0 (llegó {k})")
-    val, _err = sci_int.quad(lambda x: (float(x) ** k) * float(f(x)), lo, hi)
-    return float(val)
+    lo, hi = _validar_intervalo_quad(a, b)
+    if not _es_escalar_real(k) or not math.isfinite(float(k)):
+        raise ValueError(f"k debe ser un número real finito (llegó {k!r})")
+
+    def _integrando(x: float) -> float:
+        y = (float(x) ** k) * float(f(x))
+        if isinstance(y, complex) or not _es_escalar_real(y):
+            raise ValueError(f"Integrando no real en x={x} para k={k}")
+        return float(y)
+
+    if lo < 0.0 < hi and (math.isinf(lo) or math.isinf(hi)):
+        # Para integrales impropias bilaterales exige convergencia en ambas colas (evita valor
+        # principal simétrico 0 en momentos inexistentes como Cauchy).
+        izq = _integrar_quad(sci_int, _integrando, lo, 0.0, etiqueta="momento")
+        der = _integrar_quad(sci_int, _integrando, 0.0, hi, etiqueta="momento")
+        return float(izq + der)
+
+    return _integrar_quad(sci_int, _integrando, lo, hi, etiqueta="momento")
 
 
 def emv_numerico(
@@ -118,10 +168,17 @@ def emv_numerico(
     Nelder & Mead 1965; Byrd et al. 1995).
     """
     np_mod, _, sci_opt = _requiere_scipy("emv_numerico")
-    es_escalar = isinstance(x0, (int, float)) and not isinstance(x0, bool)
+    es_escalar = _es_escalar_real(x0)
     x0_arr = np_mod.asarray([float(x0)] if es_escalar else x0, dtype=float)
     if x0_arr.ndim != 1 or x0_arr.size == 0:
         raise ValueError("x0 debe ser un escalar o vector 1D no vacío.")
+
+    try:
+        ll_inicial = float(loglik(float(x0_arr[0]) if es_escalar else x0_arr))
+    except (ValueError, ZeroDivisionError, OverflowError) as exc:
+        raise ValueError(f"emv_numerico: loglik falló en x0={x0}: {exc}") from exc
+    if not math.isfinite(ll_inicial):
+        raise ValueError(f"emv_numerico: loglik no es finita en x0={x0} (dio {ll_inicial})")
 
     def _neg_ll(theta: Any) -> float:
         arg = float(theta[0]) if es_escalar else theta
@@ -133,17 +190,26 @@ def emv_numerico(
             return 1e30
         return -val
 
-    if bounds is not None:
-        res = sci_opt.minimize(_neg_ll, x0_arr, method="L-BFGS-B", bounds=list(bounds))
-    else:
-        res = sci_opt.minimize(
-            _neg_ll,
-            x0_arr,
-            method="Nelder-Mead",
-            options={"xatol": 1e-8, "fatol": 1e-8, "maxiter": 2000 * len(x0_arr)},
-        )
-    if not math.isfinite(float(res.fun)) or float(res.fun) >= 1e29:
-        raise ValueError(f"emv_numerico no convergió a un máximo finito: {res.message}")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        if bounds is not None:
+            res = sci_opt.minimize(_neg_ll, x0_arr, method="L-BFGS-B", bounds=list(bounds))
+        else:
+            res = sci_opt.minimize(
+                _neg_ll,
+                x0_arr,
+                method="Nelder-Mead",
+                options={"xatol": 1e-8, "fatol": 1e-8, "maxiter": 2000 * len(x0_arr)},
+            )
+    escala_x0 = max(1.0, float(np_mod.max(np_mod.abs(x0_arr))))
+    if (
+        not res.success
+        or not bool(np_mod.all(np_mod.isfinite(res.x)))
+        or float(np_mod.max(np_mod.abs(res.x))) > 1e30 * escala_x0
+        or not math.isfinite(float(res.fun))
+        or float(res.fun) >= 1e29
+    ):
+        raise ValueError(f"emv_numerico no convergió: {res.message}")
     return float(res.x[0]) if es_escalar else res.x
 
 
@@ -203,6 +269,18 @@ def prob_mc(
     }
 
 
+def _evaluar_cdf_seguro(
+    f_cdf: Callable[[float], float], p: float, x: float
+) -> float | None:
+    try:
+        val = float(f_cdf(x))
+    except (ValueError, ZeroDivisionError, OverflowError):
+        return None
+    if not math.isfinite(val):
+        return None
+    return val - float(p)
+
+
 def cuantil(
     f_cdf: Callable[[float], float],
     p: float,
@@ -219,45 +297,47 @@ def cuantil(
     if not (0.0 < p < 1.0):
         raise ValueError(f"p debe estar en (0, 1) (llegó {p})")
 
-    def _g(x: float) -> float:
-        return float(f_cdf(x)) - float(p)
-
     lo = float(a)
     hi = float(b)
-    if lo >= hi:
-        raise ValueError(f"Corchete inválido: a={lo} >= b={hi}")
+    if math.isnan(lo) or math.isnan(hi) or lo >= hi:
+        raise ValueError(f"Corchete inválido: a={a}, b={b}")
 
-    # Si F(0) <= p conviene acotar desde 0 para no evaluar soportes negativos innecesariamente.
-    if lo < 0.0 <= hi:
-        try:
-            if _g(0.0) <= 0.0:
-                lo = 0.0
-        except (ValueError, OverflowError):
-            pass
-
-    for _ in range(40):
-        try:
-            glo = _g(lo)
-            if glo <= 0.0:
+    # Si F(0) <= p conviene usar 0 como base; si la CDF no está definida en <= 0
+    # (p. ej. lognormal con math.log(x)), probar puntos pequeños dentro del soporte positivo.
+    candidatos_pos = (0.0, 1e-12, 1e-9, 1e-6, 1e-4, 1e-2, 0.1, 0.5, 1.0)
+    g_lo = _evaluar_cdf_seguro(f_cdf, p, lo)
+    if g_lo is None or g_lo > 0.0:
+        for cand in candidatos_pos:
+            if cand > hi:
                 break
-        except (ValueError, OverflowError):
-            pass
-        lo = -1.0 if lo >= 0.0 else lo * 2.0
-    else:
+            g_cand = _evaluar_cdf_seguro(f_cdf, p, cand)
+            if g_cand is not None and g_cand <= 0.0:
+                lo, g_lo = cand, g_cand
+                break
+
+    if g_lo is not None and g_lo > 0.0:
+        for _ in range(40):
+            cand = -1.0 if lo >= 0.0 else lo * 2.0
+            g_cand = _evaluar_cdf_seguro(f_cdf, p, cand)
+            if g_cand is None:
+                break
+            lo, g_lo = cand, g_cand
+            if g_lo <= 0.0:
+                break
+
+    if g_lo is None or g_lo > 0.0:
         raise ValueError(f"No se pudo acotar límite inferior para p={p}.")
 
+    g_hi = _evaluar_cdf_seguro(f_cdf, p, hi)
     for _ in range(40):
-        try:
-            ghi = _g(hi)
-            if ghi >= 0.0:
-                break
-        except (ValueError, OverflowError):
-            pass
+        if g_hi is not None and g_hi >= 0.0:
+            break
         hi = 1.0 if hi <= 0.0 else hi * 2.0
-    else:
+        g_hi = _evaluar_cdf_seguro(f_cdf, p, hi)
+    if g_hi is None or g_hi < 0.0:
         raise ValueError(f"No se pudo acotar límite superior para p={p}.")
 
-    return float(sci_opt.brentq(_g, lo, hi, xtol=tol))
+    return float(sci_opt.brentq(lambda x: float(f_cdf(x)) - float(p), lo, hi, xtol=tol))
 
 
 def es_optimo_lp(
@@ -277,6 +357,11 @@ def es_optimo_lp(
     Huangfu & Hall 2018).
     """
     np_mod, _, sci_opt = _requiere_scipy("es_optimo_lp")
+    if (A is None) != (b is None):
+        raise ValueError("Si proporcionas `A`, también debes proporcionar `b` (y viceversa).")
+    if (A_eq is None) != (b_eq is None):
+        raise ValueError("Si proporcionas `A_eq`, también debes proporcionar `b_eq` (y viceversa).")
+
     c_arr = np_mod.asarray(c, dtype=float)
     x_arr = np_mod.asarray(x, dtype=float)
     if c_arr.ndim != 1 or x_arr.shape != c_arr.shape:
@@ -284,10 +369,11 @@ def es_optimo_lp(
     if not bool(np_mod.all(np_mod.isfinite(x_arr))):
         return False
 
-    # 1. Verifica cotas de variables
     if bounds is not None:
-        if isinstance(bounds, tuple) and len(bounds) == 2 and not isinstance(
-            bounds[0], (tuple, list, np_mod.ndarray)
+        if (
+            isinstance(bounds, tuple)
+            and len(bounds) == 2
+            and not isinstance(bounds[0], (tuple, list, np_mod.ndarray))
         ):
             pares = [bounds] * len(x_arr)
         else:
@@ -300,7 +386,6 @@ def es_optimo_lp(
             if hi is not None and xi > float(hi) + tol:
                 return False
 
-    # 2. Verifica restricciones Ax <= b y A_eq x == b_eq
     a_ub = np_mod.asarray(A, dtype=float) if A is not None and len(A) > 0 else None
     b_ub = np_mod.asarray(b, dtype=float) if b is not None and len(b) > 0 else None
     if a_ub is not None and b_ub is not None and not bool(np_mod.all(a_ub @ x_arr <= b_ub + tol)):
@@ -315,7 +400,6 @@ def es_optimo_lp(
     ):
         return False
 
-    # 3. Resuelve el LP con HiGHS y compara valor objetivo
     res = sci_opt.linprog(
         c_arr, A_ub=a_ub, b_ub=b_ub, A_eq=a_eq_arr, b_eq=b_eq_arr, bounds=bounds, method="highs"
     )
@@ -324,6 +408,31 @@ def es_optimo_lp(
     obj_x = float(c_arr @ x_arr)
     obj_opt = float(res.fun)
     return abs(obj_x - obj_opt) <= tol * max(1.0, abs(obj_opt))
+
+
+def _resolver_rama_ivp(
+    sci_int: Any,
+    rhs: Callable[[float, Any], Any],
+    y0_arr: Any,
+    t0_f: float,
+    puntos: Sequence[float],
+    *,
+    rtol: float,
+    atol: float,
+) -> Any:
+    if not puntos:
+        return []
+    ordenadas = sorted(puntos, reverse=puntos[0] < t0_f)
+    t_fin = float(ordenadas[-1])
+    if t_fin == t0_f:
+        return [y0_arr.copy() for _ in puntos]
+    sol = sci_int.solve_ivp(
+        rhs, (t0_f, t_fin), y0_arr, t_eval=ordenadas, rtol=rtol, atol=atol
+    )
+    if not sol.success:
+        raise RuntimeError(f"edo_numerica falló: {sol.message}")
+    por_t = {val_t: sol.y[:, idx] for idx, val_t in enumerate(ordenadas)}
+    return [por_t[val_t] for val_t in puntos]
 
 
 def edo_numerica(
@@ -341,7 +450,7 @@ def edo_numerica(
     Dormand & Prince 1980).
     """
     np_mod, sci_int, _ = _requiere_scipy("edo_numerica")
-    es_y_escalar = isinstance(y0, (int, float)) and not isinstance(y0, bool)
+    es_y_escalar = _es_escalar_real(y0)
     y0_arr = np_mod.asarray([float(y0)] if es_y_escalar else y0, dtype=float)
     if y0_arr.ndim != 1 or y0_arr.size == 0:
         raise ValueError("y0 debe ser un escalar o vector 1D no vacío.")
@@ -352,25 +461,32 @@ def edo_numerica(
             return [float(val)]
         return [float(v) for v in val]
 
-    es_t_escalar = isinstance(t, (int, float)) and not isinstance(t, bool)
-    if es_t_escalar:
-        t_eval = [float(t)]
-        t_span = (float(t0), float(t))
-        if abs(t_span[1] - t_span[0]) == 0.0:
-            return float(y0_arr[0]) if es_y_escalar else y0_arr.copy()
-    else:
-        t_eval = [float(v) for v in t]
-        if len(t_eval) == 0:
-            raise ValueError("La secuencia de tiempos `t` no puede estar vacía.")
-        t_span = (float(t_eval[0]), float(t_eval[-1]))
+    t0_f = float(t0)
+    es_t_escalar = _es_escalar_real(t)
+    t_eval = [float(t)] if es_t_escalar else [float(v) for v in t]
+    if len(t_eval) == 0:
+        raise ValueError("La secuencia de tiempos `t` no puede estar vacía.")
 
-    sol = sci_int.solve_ivp(_rhs, t_span, y0_arr, t_eval=t_eval, rtol=rtol, atol=atol)
-    if not sol.success:
-        raise RuntimeError(f"edo_numerica falló: {sol.message}")
+    adelante = [v for v in t_eval if v >= t0_f]
+    atras = [v for v in t_eval if v < t0_f]
+    mapa: dict[float, Any] = {}
+    if adelante:
+        vals_ad = _resolver_rama_ivp(
+            sci_int, _rhs, y0_arr, t0_f, adelante, rtol=rtol, atol=atol
+        )
+        for tv, yv in zip(adelante, vals_ad, strict=True):
+            mapa[tv] = yv
+    if atras:
+        vals_at = _resolver_rama_ivp(
+            sci_int, _rhs, y0_arr, t0_f, atras, rtol=rtol, atol=atol
+        )
+        for tv, yv in zip(atras, vals_at, strict=True):
+            mapa[tv] = yv
 
+    salida = np_mod.vstack([mapa[tv] for tv in t_eval])
     if es_t_escalar:
-        return float(sol.y[0, -1]) if es_y_escalar else sol.y[:, -1]
-    return sol.y[0] if es_y_escalar else sol.y.T
+        return float(salida[0, 0]) if es_y_escalar else salida[0]
+    return salida[:, 0] if es_y_escalar else salida
 
 
 def simplificar_simbolico(expr: str | Any) -> str | None:

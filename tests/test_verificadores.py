@@ -1,6 +1,9 @@
 import math
+import subprocess
+import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from analisis_profesor.cli import main
@@ -32,10 +35,13 @@ def test_distribuciones_cerradas_integra_momento_cuantil():
     # 3. Gamma(alpha = 3.0, beta = 2.0) en [0, inf)
     alpha, beta = 3.0, 2.0
     norm_g = (beta**alpha) / math.gamma(alpha)
-    pdf_gamma = lambda x: norm_g * (x ** (alpha - 1.0)) * math.exp(-beta * x) if x > 0 else 0.0  # noqa: E731
+    pdf_gamma = (  # noqa: E731
+        lambda x: norm_g * (x ** (alpha - 1.0)) * math.exp(-beta * x) if x > 0 else 0.0
+    )
     assert integra_a_uno(pdf_gamma, 0.0, math.inf)
     assert cerca(momento(pdf_gamma, 1, 0.0, math.inf), alpha / beta, 1e-4)
     assert cerca(momento(pdf_gamma, 2, 0.0, math.inf), alpha * (alpha + 1.0) / (beta**2), 1e-4)
+    assert cerca(momento(pdf_gamma, -1, 0.0, math.inf), beta / (alpha - 1.0), 1e-4)
 
     # 4. Beta(a = 2.0, b = 5.0) en [0, 1]
     a_p, b_p = 2.0, 5.0
@@ -47,11 +53,24 @@ def test_distribuciones_cerradas_integra_momento_cuantil():
     assert cerca(momento(pdf_beta, 1, 0.0, 1.0), a_p / (a_p + b_p), 1e-5)
     assert not cerca(momento(pdf_beta, 1, 0.0, 1.0), 0.5, 1e-3)
 
+    # 5. Lognormal estándar con CDF que falla en x <= 0 (soporte estrictamente positivo)
+    cdf_ln = lambda x: 0.5 * (1.0 + math.erf(math.log(x) / math.sqrt(2.0)))  # noqa: E731
+    assert cerca(cuantil(cdf_ln, 0.5), 1.0, 1e-5)
+    assert cerca(cuantil(cdf_ln, 0.841344746), math.e, 1e-4)
 
-def test_emv_numerico_exponencial_y_normal():
+    # 6. Intervalos con NaN, divergencias (Cauchy) o cotas invertidas deben fallar explícitamente
+    with pytest.raises(ValueError):
+        integra_a_uno(pdf_exp, math.nan, 1.0)
+    with pytest.raises(ValueError):
+        integra_a_uno(pdf_exp, 2.0, 1.0)
+    with pytest.raises(ValueError):
+        momento(lambda x: 1.0 / (math.pi * (1.0 + x**2)), 1, -math.inf, math.inf)
+
+
+def test_emv_numerico_exponencial_normal_y_errores():
     from analisis_profesor.verificadores import cerca, emv_numerico
 
-    # Exponencial: MLE exacto = n / sum(x)
+    # Exponencial: MLE exacto = n / sum(x) (también con escalar numpy)
     datos_exp = [0.4, 0.8, 1.2, 0.6, 1.0]
     n_exp = len(datos_exp)
     sum_exp = sum(datos_exp)
@@ -61,7 +80,7 @@ def test_emv_numerico_exponencial_y_normal():
             return float("-inf")
         return n_exp * math.log(lam) - lam * sum_exp
 
-    lam_hat = emv_numerico(ll_exp, 1.0)
+    lam_hat = emv_numerico(ll_exp, np.int64(1))
     assert cerca(lam_hat, n_exp / sum_exp, 1e-4)
 
     # Normal: MLE exacto = [media, desviacion_mle]
@@ -81,8 +100,13 @@ def test_emv_numerico_exponencial_y_normal():
     theta_hat = emv_numerico(ll_norm, [4.0, 1.0])
     assert cerca(theta_hat, [mu_exacto, sigma_exacto], 1e-3)
 
+    with pytest.raises(ValueError, match="no es finita en x0"):
+        emv_numerico(ll_exp, -1.0)
+    with pytest.raises(ValueError, match="no convergió"):
+        emv_numerico(lambda x: float(x), 0.0)
 
-def test_es_optimo_lp_problema_de_libro():
+
+def test_es_optimo_lp_problema_de_libro_y_variantes():
     from analisis_profesor.verificadores import es_optimo_lp
 
     # Problema clásico de Hillier & Lieberman:
@@ -99,13 +123,33 @@ def test_es_optimo_lp_problema_de_libro():
     assert es_optimo_lp(c, a_ub, b_ub, [0.0, 6.0]) is False  # factible, no óptimo (-30 vs -36)
     assert es_optimo_lp(c, a_ub, b_ub, [4.0, 6.0]) is False  # infactible (3*4 + 2*6 = 24 > 18)
 
+    # Igualdades + cotas específicas
+    assert es_optimo_lp(
+        [1.0, 2.0], None, None, [2.0, 1.0], A_eq=[[1.0, 1.0]], b_eq=[3.0], bounds=[(0, 2), (1, 5)]
+    ) is True
+    assert es_optimo_lp(
+        [1.0, 2.0], None, None, [1.5, 1.5], A_eq=[[1.0, 1.0]], b_eq=[3.0], bounds=[(0, 2), (1, 5)]
+    ) is False
 
-def test_edo_numerica_escalar_y_sistema():
+    with pytest.raises(ValueError):
+        es_optimo_lp(c, a_ub, None, [2.0, 6.0])
+
+
+def test_edo_numerica_escalar_t0_y_sistema():
     from analisis_profesor.verificadores import cerca, edo_numerica
 
-    # EDO escalar: y'(t) = -2*y(t), y(0) = 3 -> y(1.5) = 3*exp(-3)
-    y_t = edo_numerica(lambda _t, y: -2.0 * y, 3.0, 1.5)
-    assert cerca(y_t, 3.0 * math.exp(-3.0), 1e-4)
+    # EDO escalar con entero numpy: y'(t) = -2*y(t), y(0) = 3 -> y(1) = 3*exp(-2)
+    y_t = edo_numerica(lambda _t, y: -2.0 * y, 3.0, np.int64(1))
+    assert cerca(y_t, 3.0 * math.exp(-2.0), 1e-4)
+
+    # Secuencia que NO inicia en t0=0 debe integrar desde t0=0 hasta [1.0, 2.0]
+    y_seq = edo_numerica(lambda _t, y: y, 1.0, [1.0, 2.0])
+    assert len(y_seq) == 2
+    assert cerca(y_seq, [math.e, math.e**2], 1e-4)
+
+    # Punto único igual a t0
+    y_cero = edo_numerica(lambda _t, y: y, 5.0, [0.0])
+    assert cerca(y_cero, [5.0], 1e-8)
 
     # Oscilador armónico: y1' = y2, y2' = -y1, y(0) = [1, 0] -> y(t) = [cos(t), -sin(t)]
     sol = edo_numerica(lambda _t, y: [y[1], -y[0]], [1.0, 0.0], [0.0, 0.5, 1.0])
@@ -116,13 +160,11 @@ def test_edo_numerica_escalar_y_sistema():
 def test_prob_mc_reproducible_y_cobertura_200_replicas():
     from analisis_profesor.verificadores import prob_mc
 
-    # Reproducibilidad con misma semilla
     r1 = prob_mc(lambda rng: rng.exponential(1.0), lambda x: x > 1.0, n=500, semilla=2026)
     r2 = prob_mc(lambda rng: rng.exponential(1.0), lambda x: x > 1.0, n=500, semilla=2026)
     assert r1["estimacion"] == r2["estimacion"]
     assert r1["ic"] == r2["ic"]
 
-    # Cobertura en 200 réplicas para probabilidad exacta p = 0.3
     p_real = 0.3
     cubiertos = 0
     n_replicas = 200
@@ -169,11 +211,7 @@ def test_importable_desde_ap_verificar_en_subproceso(
     )
 
     monkeypatch.chdir(tmp_path)
-    rc = main(["verificar", "verif_g7"])
-    assert rc == 0
-
-    import subprocess
-    import sys
+    assert main(["verificar", "verif_g7"]) == 0
 
     raiz_repo = Path(__file__).resolve().parents[1]
     proc = subprocess.run(
