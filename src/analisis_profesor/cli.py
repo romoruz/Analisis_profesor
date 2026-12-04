@@ -474,8 +474,13 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"Verificación de enunciados ({a.materia}): {estado} -> "
             f"trabajo/{a.materia}/13_verificacion_enunciados.json "
-            f"({res['n_ok']}/{res['n_verificados']} OK)"
+            f"({res['n_ok']}/{res['n_verificados']} OK, "
+            f"sin_verificar={res['n_sin_verificar']})"
         )
+        for sv in res.get("sin_verificar", []):
+            print(
+                f"  Aviso sin verificar ({sv['archivo']}:{sv['linea']}): `{sv['fragmento']}`"
+            )
         for err in res["errores"]:
             print(f"  Error: {err}")
         return 0 if res["valido"] else 1

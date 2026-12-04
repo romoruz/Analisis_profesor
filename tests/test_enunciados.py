@@ -121,3 +121,68 @@ def test_verificar_enunciados_detecta_clopper_pearson_gemini_y_errores(
     cp = next(it for it in fallidos if it["tipo"] == "clopper_pearson")
     assert cp["esperado"][0] == pytest.approx(0.2113, abs=1e-4)
     assert cp["esperado"][1] == pytest.approx(0.6133, abs=1e-4)
+
+
+def test_fixture_real_gemini_cuatro_formatos_y_criterio_relativo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from analisis_profesor.enunciados import verificar_enunciados
+
+    ruta_fixture = (
+        Path(__file__).resolve().parents[1]
+        / "tests"
+        / "fixtures"
+        / "enunciados"
+        / "simulacros_gemini.md"
+    )
+    raiz = tmp_path / "trabajo"
+    entregables = raiz / "estmat" / "entregables"
+    entregables.mkdir(parents=True)
+    (entregables / "SIMULACROS.md").write_text(
+        ruta_fixture.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+    res = verificar_enunciados("estmat", raiz_trabajo=raiz)
+    assert res["n_verificados"] == 23
+    assert res["n_ok"] == 21
+    assert res["n_fallidos"] == 2
+    assert res["sin_verificar"] == []
+    assert res["valido"] is False
+
+    # Acepta 1: las 2 colas binomiales salen incorrectas (0.2105 por ambos, 0.6138 por relativo)
+    fallidos = [it for it in res["items"] if not it["ok"]]
+    assert len(fallidos) == 2
+    assert all(it["tipo"] == "prob_binomial" for it in fallidos)
+    f_lo = next(it for it in fallidos if "0.2105" in it["expresion"])
+    f_hi = next(it for it in fallidos if "0.6138" in it["expresion"])
+    assert f_lo["esperado"] == pytest.approx(0.024417, abs=1e-4)
+    assert f_lo["criterio_fallo"] == "absoluto y relativo"
+    assert f_hi["esperado"] == pytest.approx(0.024722, abs=1e-4)
+    assert f_hi["error_relativo"] == pytest.approx(0.01126, abs=1e-3)
+    assert f_hi["criterio_fallo"] == "relativo"
+
+    # Acepta 2: 6 cuantiles F, 2 acumuladas Poisson y 1 de chi2_10 salen correctos
+    oks = [it for it in res["items"] if it["ok"]]
+    assert sum(1 for it in oks if it["tipo"] == "cuantil_F") == 6
+    assert sum(1 for it in oks if it["tipo"] == "prob_poisson") == 2
+    assert sum(1 for it in oks if it["tipo"] == "prob_chi2") == 1
+
+    monkeypatch.chdir(tmp_path)
+    assert main(["verificar-enunciados", "estmat"]) == 1
+
+
+def test_reporta_posibles_valores_sin_verificar_y_tol_relativa_probabilidades():
+    from analisis_profesor.enunciados import analizar_enunciados_texto
+
+    texto = (
+        "## Pregunta 1\n"
+        "- Formato raro: $f_{\\alpha; 2, 3} = 4.1234$ y $\\chi^2_{\\text{raro}} = 9.4877$.\n"
+        "- Expresión simbólica (no numérica): $\\mathbb{P}_\\lambda(X = 0) = e^{-\\lambda}$.\n"
+        "- Cuantil válido: $t_{12; 0.95} = 1.7823$.\n"
+    )
+    analisis = analizar_enunciados_texto(texto, fuente="prueba.md")
+    assert len(analisis["items"]) == 1
+    assert analisis["items"][0]["ok"] is True
+    sin_ver = analisis["sin_verificar"]
+    assert len(sin_ver) == 2
+    assert all(s["linea"] == 2 for s in sin_ver)

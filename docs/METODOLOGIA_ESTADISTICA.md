@@ -108,6 +108,10 @@ rotación de lo ya preguntado, reserva para demostración y restricciones de for
   demostración contra lo observado (p-valor posterior predictivo). Si hace falta una prueba de
   bondad de ajuste, se usa la multinomial exacta o por Monte Carlo, nunca la ji-cuadrada
   asintótica.
+- **Verificación de cuantiles y probabilidades (`ap.py verificar-enunciados`):** los cuantiles
+  mantienen tolerancia absoluta `5·10⁻⁴`, mientras que para probabilidades de cola (niveles
+  $\alpha$, p-valores) importa el error relativo (`> 1 %`): una tolerancia absoluta de `5·10⁻⁴`
+  equivale a `2 %` en $\alpha = 0.025$.
 
 ## 6. ¿Y el muestreo de importancia?
 
