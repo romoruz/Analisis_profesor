@@ -125,7 +125,7 @@ def _cargar_puntos_molde_respaldo(
     if not ruta_items.is_file() or not ruta_etiq.is_file():
         return {}
     items = list(leer_jsonl(ruta_items, Item))
-    etiquetas = leer_etiquetas(ruta_etiq, rasgos=cfg_materia["rasgos"])
+    etiquetas = leer_etiquetas(ruta_etiq)
     molde_docs = [m for m in cfg_materia.get("objetivo", {}).get("molde", []) if m]
     return derivar_puntos_molde(items, etiquetas, molde_docs, cfg_materia.get("arquetipos", {}))
 

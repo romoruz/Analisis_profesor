@@ -19,7 +19,7 @@ from analisis_profesor.estadistica import (
     permutacion_cambio_signo,
     wilcoxon_pareado,
 )
-from analisis_profesor.etiquetas import leer_etiquetas
+from analisis_profesor.etiquetas import campos_etiquetas_csv, leer_etiquetas
 from analisis_profesor.procedencia import construir_procedencia
 
 try:
@@ -490,13 +490,30 @@ def calcular_dificultad(
     """Calcula `06_dificultad.json` en `trabajo/<materia>/` usando `05_etiquetas.csv`."""
     base = (raiz_trabajo or Path("trabajo")) / materia
     cfg = leer_config_materia(base)
-    rasgos_cfg = cfg["rasgos"]
+    rasgos_cfg_raw = cfg["rasgos"]
+    extras_perfil = set(cfg.get("rasgos_perfil", ()))
 
     ruta_items = base / "03_items.jsonl"
     items_por_id = (
         {it.id: it for it in leer_jsonl(ruta_items, Item)} if ruta_items.is_file() else {}
     )
-    etiquetas = leer_etiquetas(base / "05_etiquetas.csv", rasgos=rasgos_cfg)
+    ruta_etiq = base / "05_etiquetas.csv"
+    etiquetas = leer_etiquetas(
+        ruta_etiq, rasgos=rasgos_cfg_raw, rasgos_opcionales=extras_perfil
+    )
+    campos_csv = set(campos_etiquetas_csv(ruta_etiq))
+    rasgos_ausentes = [
+        r for r in rasgos_cfg_raw if r in extras_perfil and r not in campos_csv
+    ]
+    rasgos_cfg = {k: v for k, v in rasgos_cfg_raw.items() if k not in rasgos_ausentes}
+    avisos = (
+        [
+            "Faltan columnas de rasgos del perfil en 05_etiquetas.csv; se excluyen "
+            f"del score (pesos renormalizados): {', '.join(rasgos_ausentes)}."
+        ]
+        if rasgos_ausentes
+        else []
+    )
     registros = _construir_registros(etiquetas, rasgos_cfg, items_por_id)
 
     def _en_alcance(r: _RegistroDificultad) -> bool:
@@ -601,6 +618,8 @@ def calcular_dificultad(
     resultado = {
         "semilla": semilla,
         "rasgos": {k: {"peso": v[0], "base": v[1], "max": v[2]} for k, v in rasgos_cfg.items()},
+        "rasgos_ausentes": rasgos_ausentes,
+        "avisos": avisos,
         "todo_el_curso": todo,
         "alcance_objetivo": {k: alcance[k] for k in claves_alcance},
         "robustez_todo": rob_todo,
