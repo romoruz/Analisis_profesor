@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from analisis_profesor.esquemas import Item, leer_jsonl
+from analisis_profesor.etiquetas import leer_etiquetas
 from analisis_profesor.procedencia import verificar_procedencia_trabajo
 
 _PATRON_URL = re.compile(r"https?://[^\s)\]>]+")
@@ -14,6 +16,12 @@ _PATRON_ID = re.compile(
     r"(?<![:/\\\w.])"
     r"([A-Za-z](?:[A-Za-z0-9_-]|\.(?=[A-Za-z0-9_-]))*:(?:Q\d+|\d+)[a-z]{0,2})"
     r"(?![\w:/%-]|\.\d)"
+)
+_PATRON_EXAMEN_FUENTE = re.compile(r"\b(?:parcial|final|examen)\b", re.IGNORECASE)
+_PATRON_VERIFICADO = re.compile(r"\\verificado(?![A-Za-z])")
+_PATRON_COMO_USAR = re.compile(
+    r"\\section\{Cómo usar esta guía\}.*?(?=\\section\{|\\chapter\{|\\end\{document\}|\Z)",
+    re.DOTALL,
 )
 _PATRON_SECCION_3 = re.compile(
     r"^##\s+(?:3\b.*|.*temas\s+por\s+probabilidad\b.*)$",
@@ -355,4 +363,277 @@ def validar_guia(
     return resultado
 
 
-__all__ = ["extraer_ids_citados", "validar_guia"]
+def _quitar_comentarios_tex(texto: str) -> str:
+    lineas_out: list[str] = []
+    for ln in texto.splitlines():
+        esc = False
+        corte = len(ln)
+        for idx, ch in enumerate(ln):
+            if esc:
+                esc = False
+                continue
+            if ch == "\\":
+                esc = True
+                continue
+            if ch == "%":
+                corte = idx
+                break
+        lineas_out.append(ln[:corte])
+    return "\n".join(lineas_out)
+
+
+def _limpiar_tex_para_validacion(texto: str, *, es_principal: bool = False) -> str:
+    sin_com = _quitar_comentarios_tex(texto)
+    if es_principal:
+        if (idx_doc := sin_com.find("\\begin{document}")) != -1:
+            sin_com = sin_com[idx_doc + len("\\begin{document}") :]
+        sin_com = _PATRON_COMO_USAR.sub("", sin_com)
+    return sin_com
+
+
+def _leer_grupo_llaves(texto: str, pos: int) -> tuple[str, int] | None:
+    n = len(texto)
+    while pos < n and texto[pos].isspace():
+        pos += 1
+    if pos >= n or texto[pos] != "{":
+        return None
+    prof = 0
+    inicio = pos + 1
+    i = pos
+    while i < n:
+        ch = texto[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "{":
+            prof += 1
+        elif ch == "}":
+            prof -= 1
+            if prof == 0:
+                return texto[inicio:i], i + 1
+        i += 1
+    return None
+
+
+def _extraer_entornos_tex(texto: str, nombre: str, n_args: int) -> list[list[str]]:
+    patron = re.compile(rf"\\begin\{{{re.escape(nombre)}\}}")
+    resultados: list[list[str]] = []
+    for m in patron.finditer(texto):
+        pos = m.end()
+        args: list[str] = []
+        valido = True
+        for _ in range(n_args):
+            res = _leer_grupo_llaves(texto, pos)
+            if res is None:
+                valido = False
+                break
+            contenido, pos = res
+            args.append(contenido)
+        if valido:
+            resultados.append(args)
+    return resultados
+
+
+def _parsear_p_enelexamen(texto_p: str) -> tuple[bool, float | None]:
+    limpio = texto_p.replace("\\%", "%").strip()
+    limpio = re.sub(r"^(?:p\s*=\s*|[~≈]\s*)", "", limpio, flags=re.IGNORECASE).strip()
+    if limpio.lower() in ("n/d", "nd", "n.d."):
+        return True, None
+    return False, _parsear_numero(limpio)
+
+
+def validar_guia_completa(
+    materia: str,
+    raiz_trabajo: Path | None = None,
+    dir_completa: Path | None = None,
+    tolerancia: float = 0.011,
+) -> dict[str, Any]:
+    """Valida los `.tex` de la guía completa (§11) contra ficha/modelo, ítems y verificación."""
+    trabajo_dir = (raiz_trabajo or Path("trabajo")) / materia
+    ruta_items = trabajo_dir / "03_items.jsonl"
+    ruta_modelo = trabajo_dir / "07_modelo.json"
+    carpeta_tex = dir_completa or (trabajo_dir / "entregables" / "guia_completa")
+
+    for req in (ruta_items, ruta_modelo):
+        if not req.is_file():
+            raise FileNotFoundError(f"No existe el archivo requerido: {req}")
+    if not carpeta_tex.is_dir():
+        raise FileNotFoundError(f"No existe el directorio de guía completa: {carpeta_tex}")
+
+    archivos_tex = sorted(carpeta_tex.glob("*.tex"))
+    if not archivos_tex:
+        raise FileNotFoundError(f"No se encontraron archivos .tex en {carpeta_tex}")
+
+    ids_validos = {it.id for it in leer_jsonl(ruta_items, Item)}
+    modelo = json.loads(ruta_modelo.read_text(encoding="utf-8"))
+    p_base: dict[str, float] = {
+        str(k): float(v) for k, v in (modelo.get("p_base") or {}).items()
+    }
+    p_grupos: dict[str, Any] = modelo.get("p_grupos") or {}
+
+    ruta_etiq = trabajo_dir / "05_etiquetas.csv"
+    arq_por_id: dict[str, str] = {}
+    if ruta_etiq.is_file():
+        for et in leer_etiquetas(ruta_etiq):
+            if et.pasada == 1 and et.arquetipo not in ("", "-"):
+                arq_por_id.setdefault(et.item_id, et.arquetipo)
+
+    errores: list[str] = []
+    avisos: list[str] = []
+    ids_citados_set: set[str] = set()
+    ids_inexistentes_set: set[str] = set()
+    discrepancias_enel: list[dict[str, Any]] = []
+    ejemplos_invalidos: list[dict[str, Any]] = []
+    n_enelexamen = 0
+    n_ejemplos = 0
+    n_verificado = 0
+
+    for ruta_tex in archivos_tex:
+        crudo = ruta_tex.read_text(encoding="utf-8")
+        limpio = _limpiar_tex_para_validacion(
+            crudo, es_principal=(ruta_tex.name == "guia.tex" or "\\begin{document}" in crudo)
+        )
+        normalizado = limpio.replace("\\_", "_")
+        for cid in extraer_ids_citados(normalizado):
+            ids_citados_set.add(cid)
+            if cid not in ids_validos:
+                ids_inexistentes_set.add(cid)
+
+        n_verificado += len(_PATRON_VERIFICADO.findall(limpio))
+
+        for p_raw, ids_raw in _extraer_entornos_tex(limpio, "enelexamen", 2):
+            n_enelexamen += 1
+            ids_enel = extraer_ids_citados(ids_raw.replace("\\_", "_"))
+            falt = [cid for cid in ids_enel if cid not in ids_validos]
+            for cid in falt:
+                ids_inexistentes_set.add(cid)
+            if falt:
+                errores.append(
+                    f"{ruta_tex.name}: `enelexamen` cita IDs inexistentes {falt}."
+                )
+
+            es_nd, p_val = _parsear_p_enelexamen(p_raw)
+            if es_nd:
+                continue
+            if not ids_enel:
+                errores.append(
+                    f"{ruta_tex.name}: `enelexamen` con p={p_raw!r} no cita IDs válidos."
+                )
+            if p_val is None:
+                discrepancias_enel.append(
+                    {"archivo": ruta_tex.name, "p_tex": p_raw, "motivo": "formato inválido"}
+                )
+                errores.append(
+                    f"{ruta_tex.name}: `enelexamen` tiene p no numérico ({p_raw!r})."
+                )
+                continue
+
+            arqs_ids = {
+                arq_por_id[cid]
+                for cid in ids_enel
+                if cid in arq_por_id and arq_por_id[cid] not in ("", "-")
+            }
+            if arqs_ids:
+                refs = [p_base[k] for k in arqs_ids if k in p_base]
+                refs.extend(
+                    float(g["p_base"])
+                    for g in p_grupos.values()
+                    if isinstance(g, Mapping) and (set(g.get("arquetipos", [])) & arqs_ids)
+                )
+            else:
+                refs = list(p_base.values()) + [
+                    float(g["p_base"])
+                    for g in p_grupos.values()
+                    if isinstance(g, Mapping) and "p_base" in g
+                ]
+            if not refs or min(abs(p_val - r) for r in refs) > tolerancia:
+                discrepancias_enel.append(
+                    {
+                        "archivo": ruta_tex.name,
+                        "p_tex": round(p_val, 4),
+                        "arquetipos": sorted(arqs_ids),
+                        "referencias": [round(r, 4) for r in refs],
+                    }
+                )
+                errores.append(
+                    f"{ruta_tex.name}: `enelexamen` p={p_val:.3f} no coincide con la ficha "
+                    f"(±{tolerancia})."
+                )
+
+        for (fuente_raw,) in _extraer_entornos_tex(limpio, "ejemplo", 1):
+            n_ejemplos += 1
+            fuente_norm = fuente_raw.replace("\\_", "_").strip()
+            citas_ej = extraer_ids_citados(fuente_norm)
+            falt_ej = [cid for cid in citas_ej if cid not in ids_validos]
+            for cid in falt_ej:
+                ids_inexistentes_set.add(cid)
+            if falt_ej:
+                ejemplos_invalidos.append(
+                    {"archivo": ruta_tex.name, "fuente": fuente_norm, "ids_inexistentes": falt_ej}
+                )
+                errores.append(
+                    f"{ruta_tex.name}: ejemplo `{fuente_norm}` cita IDs inexistentes {falt_ej}."
+                )
+            elif _PATRON_EXAMEN_FUENTE.search(fuente_norm) and not citas_ej:
+                ejemplos_invalidos.append(
+                    {"archivo": ruta_tex.name, "fuente": fuente_norm, "motivo": "sin id citado"}
+                )
+                errores.append(
+                    f"{ruta_tex.name}: ejemplo de examen `{fuente_norm}` no cita ningún ID válido."
+                )
+
+    ruta_10_json = trabajo_dir / "10_verificacion_guia.json"
+    if ruta_10_json.is_file():
+        verif_10 = json.loads(ruta_10_json.read_text(encoding="utf-8"))
+        bloques_ok = int(verif_10.get("automaticos_ok", 0))
+    else:
+        bloques_ok = 0
+        if (trabajo_dir / "10_verificacion_guia.md").is_file() and n_verificado > 0:
+            errores.append(
+                "Falta `10_verificacion_guia.json`; ejecuta `ap.py verificar "
+                f"{materia} --archivo 10_verificacion_guia.md`."
+            )
+
+    if n_verificado > bloques_ok:
+        errores.append(
+            f"Hay {n_verificado} marcas `\\verificado`, pero solo {bloques_ok} bloques "
+            "automáticos OK en `10_verificacion_guia.md`."
+        )
+
+    salidas_desfasadas, avisos_proc, errores_proc = verificar_procedencia_trabajo(trabajo_dir)
+    errores.extend(errores_proc)
+    avisos.extend(avisos_proc)
+
+    ids_inexistentes = sorted(ids_inexistentes_set)
+    if ids_inexistentes:
+        errores.append(
+            f"IDs citados inexistentes en 03_items.jsonl ({len(ids_inexistentes)}): "
+            + ", ".join(ids_inexistentes)
+            + "."
+        )
+
+    resultado: dict[str, Any] = {
+        "materia": materia,
+        "dir_completa": str(carpeta_tex),
+        "archivos_tex": [p.name for p in archivos_tex],
+        "valida": len(errores) == 0,
+        "tolerancia": tolerancia,
+        "n_enelexamen": n_enelexamen,
+        "n_ejemplos": n_ejemplos,
+        "n_verificado": n_verificado,
+        "bloques_ok": bloques_ok,
+        "n_ids_citados": len(ids_citados_set),
+        "ids_inexistentes": ids_inexistentes,
+        "discrepancias_enelexamen": discrepancias_enel,
+        "ejemplos_invalidos": ejemplos_invalidos,
+        "salidas_desfasadas": salidas_desfasadas,
+        "avisos": avisos,
+        "errores": errores,
+    }
+    (trabajo_dir / "09_validacion_guia_completa.json").write_text(
+        json.dumps(resultado, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    return resultado
+
+
+__all__ = ["extraer_ids_citados", "validar_guia", "validar_guia_completa"]

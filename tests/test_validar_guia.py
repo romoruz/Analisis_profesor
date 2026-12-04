@@ -301,3 +301,138 @@ def test_procedencia_y_desfase_detectado_por_validar_guia(
     salidas_vistas = {(d["salida"], d["entrada"]) for d in res_multi["salidas_desfasadas"]}
     assert ("04_similitud.json", "03_items.jsonl") in salidas_vistas
     assert ("simulacros.json", "08_banco.md") in salidas_vistas
+
+
+def _preparar_guia_completa_base(
+    mini_dir: Path, tmp_path: Path
+) -> tuple[Path, Path, dict, Path, Path]:
+    from analisis_profesor.banco import EjercicioBanco, escribir_banco, verificar_banco
+
+    raiz_trabajo, carpeta, _items, modelo = _preparar_mini_con_modelo(mini_dir, tmp_path)
+    ruta_10_md = carpeta / "10_verificacion_guia.md"
+    escribir_banco(
+        [
+            EjercicioBanco(id="EJ-1", arquetipo="A", verificacion="assert 1 + 1 == 2"),
+            EjercicioBanco(id="EJ-2", arquetipo="B", verificacion="assert 2 * 3 == 6"),
+            EjercicioBanco(id="EJ-MAN", arquetipo="F", verificacion="manual"),
+        ],
+        ruta_10_md,
+    )
+    verificar_banco("mini", raiz_trabajo=raiz_trabajo, ruta_banco=ruta_10_md, timeout_s=10.0)
+
+    dir_completa = carpeta / "entregables" / "guia_completa"
+    dir_completa.mkdir(parents=True, exist_ok=True)
+    plantilla_tex = (
+        Path(__file__).resolve().parents[1] / "plantillas" / "guia_completa" / "guia.tex"
+    )
+    txt_guia = plantilla_tex.read_text(encoding="utf-8").replace(
+        "% \\input{cap_01}", "\\input{cap_01}", 1
+    )
+    (dir_completa / "guia.tex").write_text(txt_guia, encoding="utf-8")
+
+    p_a = modelo["p_base"]["A"]
+    cap_01 = dir_completa / "cap_01.tex"
+    cap_01.write_text(
+        "\n".join(
+            [
+                "\\chapter{Grados y árboles}",
+                f"\\begin{{enelexamen}}{{{p_a:.3f}}}{{P1\\_2025-04-10:Q1, T1:1}}",
+                "Aparece con frecuencia.",
+                "\\end{enelexamen}",
+                "\\begin{ejemplo}{Parcial 1 2025 (P1_2025-04-10:Q1)}",
+                "Enunciado.\\solucion Solución.\\verificado",
+                "\\end{ejemplo}",
+                "\\begin{ejemplo}{propio}",
+                "Propio.\\solucion Solución.\\verificado",
+                "\\end{ejemplo}",
+                "\\begin{ejemplo}{Demostración (T1:3)}",
+                "Prueba sin marca automática.",
+                "\\end{ejemplo}",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return raiz_trabajo, carpeta, modelo, dir_completa, cap_01
+
+
+def test_validar_guia_completa_valida_tex_y_verificado(
+    mini_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+):
+    from analisis_profesor.validacion_guia import validar_guia_completa
+
+    raiz_trabajo, carpeta, _modelo, _dir_c, _cap = _preparar_guia_completa_base(mini_dir, tmp_path)
+
+    res = validar_guia_completa("mini", raiz_trabajo=raiz_trabajo)
+    assert res["valida"] is True
+    assert res["errores"] == []
+    assert res["n_enelexamen"] == 1
+    assert res["n_ejemplos"] == 3
+    assert res["n_verificado"] == 2
+    assert res["bloques_ok"] == 2
+    assert res["ids_inexistentes"] == []
+    assert (carpeta / "09_validacion_guia_completa.json").is_file()
+
+    monkeypatch.chdir(tmp_path)
+    assert main(["validar-guia", "mini", "--completa"]) == 0
+    salida = capsys.readouterr().out
+    assert "VÁLIDA" in salida
+    assert "2/2" in salida
+
+
+def test_validar_guia_completa_detecta_p_erronea_ids_inexistentes_y_exceso_verificado(
+    mini_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from analisis_profesor.validacion_guia import validar_guia_completa
+
+    raiz_trabajo, _carpeta, modelo, dir_c, cap_01 = _preparar_guia_completa_base(
+        mini_dir, tmp_path
+    )
+    p_a = modelo["p_base"]["A"]
+    p_mala = 0.05 if p_a > 0.3 else 0.95
+
+    # 1. p de enelexamen fuera de tolerancia
+    cap_01.write_text(
+        f"\\begin{{enelexamen}}{{{p_mala:.3f}}}{{P1_2025-04-10:Q1}}\\end{{enelexamen}}\n",
+        encoding="utf-8",
+    )
+    res_p = validar_guia_completa("mini", raiz_trabajo=raiz_trabajo)
+    assert res_p["valida"] is False
+    assert res_p["discrepancias_enelexamen"]
+
+    # 2. id inexistente en enelexamen
+    cap_01.write_text(
+        f"\\begin{{enelexamen}}{{{p_a:.3f}}}{{P1_2099-01-01:Q9}}\\end{{enelexamen}}\n",
+        encoding="utf-8",
+    )
+    res_id_enel = validar_guia_completa("mini", raiz_trabajo=raiz_trabajo)
+    assert res_id_enel["valida"] is False
+    assert "P1_2099-01-01:Q9" in res_id_enel["ids_inexistentes"]
+
+    # 3. ejemplo de examen con id inexistente y otro de examen sin id
+    cap_01.write_text(
+        "\\begin{ejemplo}{Parcial 1 2025 (P1_2099-01-01:Q9)}\\end{ejemplo}\n"
+        "\\begin{ejemplo}{Examen final sin codigo}\\end{ejemplo}\n",
+        encoding="utf-8",
+    )
+    res_ej = validar_guia_completa("mini", raiz_trabajo=raiz_trabajo)
+    assert res_ej["valida"] is False
+    assert len(res_ej["ejemplos_invalidos"]) == 2
+
+    # 4. más \verificado que bloques OK (2 automáticos OK + 1 manual -> límite es 2, 3 falla)
+    cap_01.write_text(
+        "\\begin{ejemplo}{propio}Uno.\\verificado\\end{ejemplo}\n"
+        "\\begin{ejemplo}{propio}Dos.\\verificado\\end{ejemplo}\n"
+        "\\begin{ejemplo}{propio}Tres.\\verificado\\end{ejemplo}\n",
+        encoding="utf-8",
+    )
+    res_ver = validar_guia_completa("mini", raiz_trabajo=raiz_trabajo)
+    assert res_ver["valida"] is False
+    assert res_ver["n_verificado"] == 3
+    assert res_ver["bloques_ok"] == 2
+
+    monkeypatch.chdir(tmp_path)
+    assert main(["validar-guia", "mini", "--completa"]) == 1
+
+    shutil.rmtree(dir_c)
+    assert main(["validar-guia", "mini", "--completa"]) == 1

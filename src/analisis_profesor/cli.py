@@ -99,7 +99,12 @@ def main(argv: list[str] | None = None) -> int:
     s_arm.add_argument("--sin-pdf", action="store_true", help="no compilar simulacros.tex a PDF")
     s_val = sub.add_parser("validar-guia", help="verifica citas y cifras de GUIA_PARCIAL.md")
     s_val.add_argument("materia", help="id de la materia en trabajo/<id>/")
-    s_val.add_argument("--guia", default=None, help="ruta alternativa a GUIA_PARCIAL.md")
+    s_val.add_argument("--guia", default=None, help="ruta alternativa a GUIA_PARCIAL.md o dir .tex")
+    s_val.add_argument(
+        "--completa",
+        action="store_true",
+        help="revisa los .tex de entregables/guia_completa/ (G.9)",
+    )
     s_val.add_argument(
         "--tolerancia", type=float, default=0.011, help="tolerancia numérica contra 07_modelo.json"
     )
@@ -351,6 +356,35 @@ def main(argv: list[str] | None = None) -> int:
         base = Path("trabajo") / a.materia
         ruta_items = base / "03_items.jsonl"
         ruta_modelo = base / "07_modelo.json"
+        if a.completa:
+            dir_completa = Path(a.guia) if a.guia else (base / "entregables" / "guia_completa")
+            for req in (ruta_items, ruta_modelo):
+                if not req.is_file():
+                    print(f"Error: no existe {req}", file=sys.stderr)
+                    return 1
+            if not dir_completa.is_dir():
+                print(f"Error: no existe {dir_completa}", file=sys.stderr)
+                return 1
+            from analisis_profesor.validacion_guia import validar_guia_completa
+
+            res = validar_guia_completa(
+                a.materia, dir_completa=dir_completa, tolerancia=a.tolerancia
+            )
+            estado = "VÁLIDA" if res["valida"] else "INVÁLIDA"
+            print(
+                f"Validación de guía completa ({a.materia}): {estado} -> "
+                f"{base / '09_validacion_guia_completa.json'}"
+            )
+            print(
+                f"  enelexamen: {res['n_enelexamen']}; ejemplos: {res['n_ejemplos']}; "
+                f"\\verificado: {res['n_verificado']}/{res['bloques_ok']} OK"
+            )
+            for aviso in res["avisos"]:
+                print(f"  Aviso: {aviso}")
+            for err in res["errores"]:
+                print(f"  Error: {err}")
+            return 0 if res["valida"] else 1
+
         guia_path = Path(a.guia) if a.guia else (base / "entregables" / "GUIA_PARCIAL.md")
         for req in (ruta_items, ruta_modelo, guia_path):
             if not req.is_file():
