@@ -226,7 +226,7 @@ Datos de aceptación:
       `plantilla-etiquetas` incluye sus columnas.
       *Acepta:* `probabilidad_estadistica` agrega `soporte`, `distribucion` y `asintotico`; un
       `[rasgos]` explícito anula el perfil; SD-II no cambia.
-- [ ] G.7 `src/analisis_profesor/verificadores.py`, con solo numpy y scipy (sympy opcional), para
+- [x] G.7 `src/analisis_profesor/verificadores.py`, con solo numpy y scipy (sympy opcional), para
       usar dentro de los bloques `verificacion`:
       - `integra_a_uno(f, a, b)` y `momento(f, k, a, b)`;
       - `emv_numerico(loglik, x0)`;

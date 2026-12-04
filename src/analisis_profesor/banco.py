@@ -239,12 +239,17 @@ def verificar_ejercicio(ej: EjercicioBanco, *, timeout_s: float = 15.0) -> dict:
         }
 
     t0 = time.monotonic()
+    src_dir = str(Path(__file__).resolve().parents[1])
+    env = dict(os.environ)
+    pp_prev = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{pp_prev}" if pp_prev else src_dir
     try:
         proc = subprocess.run(
             [sys.executable, "-c", ej.verificacion],
             capture_output=True,
             text=True,
             timeout=timeout_s,
+            env=env,
         )
         dur = round(time.monotonic() - t0, 4)
         ok = proc.returncode == 0
