@@ -250,7 +250,7 @@ Datos de aceptación:
 
       *Acepta:* un caso de 3 arquetipos calculado a mano en el test; el % acumulado es monótono
       y llega a 100 %.
-- [ ] G.5 `ap.py ficha <id>` → `entregables/FICHA_TECNICA.md` con el formato de
+- [x] G.5 `ap.py ficha <id>` → `entregables/FICHA_TECNICA.md` con el formato de
       `plantillas/FICHA_TECNICA.md` (secciones 1-7). Ejercicios prioritarios: fuentes de examen →
       casi copias → adaptaciones → resto.
       *Acepta:* se genera para SD-II, `mini` y estmat; un test confirma que cada número de la
