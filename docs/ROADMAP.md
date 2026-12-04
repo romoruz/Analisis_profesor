@@ -294,12 +294,14 @@ de 0.2).
       *Acepta:* sobre las dos corridas de estmat, reporta las 6 unidades con su diferencia, y el
       α de fuentes se calcula sobre los 32 ids de examen.
 - [x] H.3 **`ap.py verificar-enunciados <id>`:** extrae de `SIMULACROS.md` (y de la guía) los
-      cuantiles t, χ², F y z, Φ(x), probabilidades binomiales y de Poisson, y límites de
-      Clopper-Pearson y de Poisson exactos; los recalcula con scipy y reporta diferencias
-      > 5·10⁻⁴.
-      *Acepta:* un fixture con el enunciado de Clopper-Pearson (n = 25, s = 10, límites 0.2105 y
-      0.6138) se marca como incorrecto (exactos: 0.2113 y 0.6133); los 28 cuantiles correctos de
-      Gemini pasan.
+      cuantiles t, χ², F/f y z, Φ(x), probabilidades binomiales (incluyendo $\mathbb{P}_{p=x}$),
+      de Poisson ($F_S(k; \mu)$) y $\chi^2$, y límites de Clopper-Pearson y de Poisson exactos;
+      los recalcula con scipy y reporta diferencias > 5·10⁻⁴ (y para probabilidades también error
+      relativo > 1 %), más posibles valores sin verificar.
+      *Acepta:* fixture real `tests/fixtures/enunciados/simulacros_gemini.md` detecta
+      $\mathbb{P}_{p=0.2105}(S \ge 10)=0.025$ (absoluto y relativo) y
+      $\mathbb{P}_{p=0.6138}(S \le 10)=0.025$ (relativo, 1.13 %), y valida los 6 cuantiles F, 2
+      acumuladas Poisson y $\chi^2_{10}$.
 - [x] H.4 **`ap.py evaluar <materia> <examen>`:** puntúa una predicción congelada de
       `predicciones/` contra el examen real etiquetado:
       - Brier por arquetipo y por unidad;

@@ -1,8 +1,10 @@
 """Verificación automática con SciPy de cuantiles, probabilidades e intervalos en enunciados (H.3).
 
 Extrae de `SIMULACROS.md`, `GUIA_PARCIAL.md` y `guia_completa/*.tex` cuantiles ($t$, $\\chi^2$,
-$F$, $z$), valores de $\\Phi(x)$, probabilidades binomiales, de Poisson y $\\chi^2$, así como
-intervalos exactos de Clopper-Pearson y de Poisson (Garwood), reportando discrepancias > `5e-4`.
+$F/f$, $z$), valores de $\\Phi(x)$, probabilidades binomiales (incluyendo $\\mathbb{P}_{p=x}$),
+acumuladas de Poisson ($F_S(k; \\mu)$) y $\\chi^2$, así como intervalos exactos de Clopper-Pearson
+y de Poisson (Garwood). Reporta discrepancias (`> 5e-4`, o error relativo `> 1 %` en
+probabilidades) y posibles valores sin verificar en `13_verificacion_enunciados.json`.
 """
 from __future__ import annotations
 
@@ -20,9 +22,11 @@ except ImportError:  # pragma: no cover - entorno puro sin scipy
     stats = None  # type: ignore[assignment]
 
 TOL_POR_DEFECTO = 5e-4
+TOL_REL_PROBABILIDAD = 0.01
 
 _RE_TEXT_WRAP = re.compile(r"\\(?:text|mathrm|operatorname|mathbf|mathcal|mathbb)\s*\{([^{}]*)\}")
 _RE_NUM = r"[-+]?\d+(?:\.\d+)?"
+_TIPOS_PROBABILIDAD = frozenset({"phi", "prob_binomial", "prob_poisson", "prob_chi2"})
 
 
 def _requiere_scipy():
@@ -172,19 +176,45 @@ def _registrar(
     reportado: float | list[float],
     esperado: float | list[float],
     tol: float,
+    tol_rel: float = TOL_REL_PROBABILIDAD,
+    spans_linea: dict[int, list[tuple[int, int]]] | None = None,
+    span: tuple[int, int] | None = None,
 ) -> None:
     clave = (fuente, linea, tipo, expresion.strip())
     if clave in vistos:
         return
     vistos.add(clave)
+    if spans_linea is not None and span is not None:
+        spans_linea.setdefault(linea, []).append(span)
+
     if isinstance(reportado, list) and isinstance(esperado, list):
-        diff = max(abs(r - e) for r, e in zip(reportado, esperado, strict=True))
+        diffs = [abs(r - e) for r, e in zip(reportado, esperado, strict=True)]
+        diff = max(diffs)
+        rels = [
+            (abs(r - e) / abs(e)) for r, e in zip(reportado, esperado, strict=True) if abs(e) > 0
+        ]
+        err_rel: float | None = max(rels) if rels else (0.0 if diff == 0.0 else None)
         rep_out: Any = [round(r, 6) for r in reportado]
         esp_out: Any = [round(e, 6) for e in esperado]
     else:
-        diff = abs(float(reportado) - float(esperado))
+        esp_f = float(esperado)
+        diff = abs(float(reportado) - esp_f)
+        err_rel = (diff / abs(esp_f)) if abs(esp_f) > 0 else (0.0 if diff == 0.0 else None)
         rep_out = round(float(reportado), 6)
-        esp_out = round(float(esperado), 6)
+        esp_out = round(esp_f, 6)
+
+    fallo_abs = diff > tol
+    es_prob = tipo in _TIPOS_PROBABILIDAD
+    fallo_rel = es_prob and err_rel is not None and err_rel > tol_rel
+    if fallo_abs and fallo_rel:
+        criterio_fallo: str | None = "absoluto y relativo"
+    elif fallo_abs:
+        criterio_fallo = "absoluto"
+    elif fallo_rel:
+        criterio_fallo = "relativo"
+    else:
+        criterio_fallo = None
+
     destino.append(
         {
             "archivo": fuente,
@@ -194,29 +224,103 @@ def _registrar(
             "reportado": rep_out,
             "esperado": esp_out,
             "diferencia": round(diff, 6),
+            "error_relativo": round(err_rel, 6) if err_rel is not None else None,
             "tol": tol,
-            "ok": diff <= tol,
+            "tol_rel": tol_rel if es_prob else None,
+            "criterio_fallo": criterio_fallo,
+            "ok": not (fallo_abs or fallo_rel),
         }
     )
 
 
-def verificar_enunciados_texto(
+_PAT_SIMBOLO_DIST = re.compile(
+    r"(?:\\chi\^2|chi\^2|chi2|χ2|\b[tz]\s*_|\b[Ff]\s*_|\b(?:\\Phi|Phi|Φ)\s*\("
+    r"|(?:\\mathbb\s*\{P\}|\bP)\s*(?:_|\())"
+)
+
+
+def _buscar_sin_verificar_en_linea(
+    ln: str,
+    num_ln: int,
+    fuente: str,
+    cubiertos: Sequence[tuple[int, int]],
+) -> list[dict[str, Any]]:
+    """Detecta símbolos de distribución seguidos a profundidad 0 por `= <número>` sin verificar."""
+    hallados: list[dict[str, Any]] = []
+    vistos_eq: set[int] = set()
+    n = len(ln)
+    for m in _PAT_SIMBOLO_DIST.finditer(ln):
+        if any(a <= m.start() < b for a, b in cubiertos):
+            continue
+        prof_par = 0
+        prof_llave = 0
+        pos = m.start()
+        while pos < n and (pos - m.start()) <= 80:
+            ch = ln[pos]
+            if ch == "(":
+                prof_par += 1
+            elif ch == ")" and prof_par > 0:
+                prof_par -= 1
+            elif ch == "{":
+                prof_llave += 1
+            elif ch == "}" and prof_llave > 0:
+                prof_llave -= 1
+            elif prof_par == 0 and prof_llave == 0:
+                if ch in (",", ";") and pos > m.end():
+                    break
+                if ch == "=":
+                    if pos in vistos_eq or any(a <= pos < b for a, b in cubiertos):
+                        break
+                    m_num = re.match(rf"\s*({_RE_NUM})(?![A-Za-z_])", ln[pos + 1 :])
+                    if m_num:
+                        vistos_eq.add(pos)
+                        frag = ln[m.start() : pos + 1 + m_num.end()].strip()
+                        hallados.append(
+                            {
+                                "archivo": fuente,
+                                "linea": num_ln,
+                                "fragmento": frag,
+                                "texto": ln.strip(),
+                            }
+                        )
+                    break
+            pos += 1
+    return hallados
+
+
+def _resolver_n_binomial_contexto(
+    var_nom: str,
+    contexto_vars: dict[str, tuple[str, tuple[float, ...]]],
+    ultimo_binom_n: int | None,
+) -> int | None:
+    spec = contexto_vars.get(var_nom)
+    if spec is not None and spec[0] in ("binom", "binom_n"):
+        return int(spec[1][0])
+    return ultimo_binom_n
+
+
+def analizar_enunciados_texto(
     texto: str,
     *,
     fuente: str = "",
     tol: float = TOL_POR_DEFECTO,
-) -> list[dict[str, Any]]:
-    """Extrae y verifica cuantiles, $\\Phi$, probabilidades e intervalos de `texto`.
+    tol_rel: float = TOL_REL_PROBABILIDAD,
+) -> dict[str, Any]:
+    """Extrae y verifica cuantiles, $\\Phi$, probabilidades e intervalos, más no cubiertos.
 
-    Fuente: `docs/ROADMAP.md` §H.3; cuantiles e intervalos exactos calculados con
-    `scipy.stats` (`t`, `chi2`, `f`, `norm`, `binom`, `poisson`, `beta`).
+    Fuente: `docs/ROADMAP.md` §H.3 y `docs/METODOLOGIA_ESTADISTICA.md` §5.
+    Cuantiles e intervalos exactos usan tolerancia absoluta `tol` (`5e-4`); las probabilidades
+    exigen además error relativo `<= tol_rel` (`1 %`).
     """
     sci_stats = _requiere_scipy()
     norm_texto = _normalizar_latex(texto)
     lineas = norm_texto.splitlines()
     hallazgos: list[dict[str, Any]] = []
     vistos: set[tuple[str, int, str, str]] = set()
+    spans_linea: dict[int, list[tuple[int, int]]] = {}
     contexto_vars: dict[str, tuple[str, tuple[float, ...]]] = {}
+    ultimo_binom_n: int | None = None
+    hay_poisson_pregunta = False
 
     pat_t = re.compile(rf"\bt\s*(?:_\s*\{{([^}}]+)\}}|\(\s*([^)]+)\s*\))\s*=\s*({_RE_NUM})")
     pat_chi_sub = re.compile(
@@ -226,40 +330,76 @@ def verificar_enunciados_texto(
     pat_chi_int = re.compile(
         rf"(?:\\chi\^2|chi\^2|chi2|χ2)\s*_\s*(\d+)\s*\(\s*([01]?\.\d+)\s*\)\s*=\s*({_RE_NUM})"
     )
-    pat_f = re.compile(rf"\bF\s*(?:_\s*\{{([^}}]+)\}}|\(\s*([^)]+)\s*\))\s*=\s*({_RE_NUM})")
+    pat_f = re.compile(rf"\b[Ff]\s*(?:_\s*\{{([^}}]+)\}}|\(\s*([^)]+)\s*\))\s*=\s*({_RE_NUM})")
     pat_z = re.compile(rf"\bz\s*_\s*\{{?\s*(0?\.\d+)\s*\}}?\s*=\s*({_RE_NUM})")
     pat_phi = re.compile(rf"(?:\\Phi|Phi|Φ)\s*\(\s*({_RE_NUM})\s*\)\s*=\s*({_RE_NUM})")
 
     pat_def_binom = re.compile(
-        rf"\b([A-Za-z][A-Za-z0-9_]*)\s*(?:\\sim|~)\s*"
-        rf"(?:Binomial|Binom|Bin|B)\s*\(\s*(\d+)\s*,\s*({_RE_NUM})\s*\)",
+        r"(?:\b([A-Za-z][A-Za-z0-9_]*)\s*(?:\\sim|~)\s*)?"
+        r"(?:Binomial|Binom|Bin)\s*\(\s*(\d+)\s*,\s*([^)]+)\)",
         re.I,
     )
+    pat_def_b_corto = re.compile(
+        r"\b([A-Za-z][A-Za-z0-9_]*)\s*(?:\\sim|~)\s*B\s*\(\s*(\d+)\s*,\s*([^)]+)\)"
+    )
     pat_def_pois = re.compile(
-        rf"\b([A-Za-z][A-Za-z0-9_]*)\s*(?:\\sim|~)\s*(?:Poisson|Pois)\s*\(\s*({_RE_NUM})\s*\)",
+        r"(?:\b([A-Za-z][A-Za-z0-9_]*)\s*(?:\\sim|~)\s*)?(?:Poisson|Pois)\s*\(\s*([^)]+)\)",
         re.I,
     )
     pat_def_chi = re.compile(
         r"\b([A-Za-z][A-Za-z0-9_]*)\s*(?:\\sim|~)\s*"
-        r"(?:\\chi\^2|chi\^2|chi2|χ2)\s*(?:_\s*\{?\s*(\d+)\s*\}?|\(\s*(\d+)\s*\))"
+        r"(?:\\chi\^2|chi\^2|chi2|χ2)\s*(?:_\s*\{?\s*\(?(\d+)\)?\s*\}?|\(\s*(\d+)\s*\))"
     )
     pat_prob = re.compile(
         rf"(?:\\mathbb\s*\{{P\}}|P)\s*\(\s*([A-Za-z][A-Za-z0-9_]*)\s*(<=|>=|=|<|>)\s*"
+        rf"({_RE_NUM})\s*\)\s*=\s*(0?\.\d+|1(?:\.0+)?)"
+    )
+    pat_prob_sub_p = re.compile(
+        rf"(?:\\mathbb\s*\{{P\}}|P)\s*_\s*\{{?\s*p\s*=\s*({_RE_NUM})\s*\}}?\s*"
+        rf"\(\s*([A-Za-z][A-Za-z0-9_]*)\s*(<=|>=|=|<|>)\s*"
+        rf"({_RE_NUM})\s*\)\s*=\s*(0?\.\d+|1(?:\.0+)?)"
+    )
+    pat_cdf_poisson = re.compile(
+        rf"\bF\s*_\s*\{{?\s*([A-Za-z][A-Za-z0-9_]*)\s*\}}?\s*"
+        rf"\(\s*({_RE_NUM})\s*;\s*({_RE_NUM})\s*\)\s*=\s*(0?\.\d+|1(?:\.0+)?)"
+    )
+    pat_prob_chi_inline = re.compile(
+        rf"(?:\\mathbb\s*\{{P\}}|P)\s*\(\s*(?:\\chi\^2|chi\^2|chi2|χ2)\s*_\s*"
+        rf"(?:\{{\s*\(?(\d+)\)?\s*\}}|\(?(\d+)\)?)\s*(<=|>=|<|>)\s*"
         rf"({_RE_NUM})\s*\)\s*=\s*(0?\.\d+|1(?:\.0+)?)"
     )
 
     for num_ln, ln in enumerate(lineas, start=1):
         if ln.lstrip().startswith("#"):
             contexto_vars.clear()
+            ultimo_binom_n = None
+            hay_poisson_pregunta = False
 
-        for m in pat_def_binom.finditer(ln):
-            n_val, p_val = int(m.group(2)), float(m.group(3))
-            if n_val >= 1 and 0.0 <= p_val <= 1.0:
-                contexto_vars[m.group(1)] = ("binom", (float(n_val), p_val))
+        if re.search(r"\bpoisson\b", ln, re.I):
+            hay_poisson_pregunta = True
+
+        for pat_b in (pat_def_binom, pat_def_b_corto):
+            for m in pat_b.finditer(ln):
+                n_val = int(m.group(2))
+                param_raw = m.group(3).strip()
+                if n_val >= 1:
+                    ultimo_binom_n = n_val
+                    var_nom = m.group(1)
+                    if re.fullmatch(_RE_NUM, param_raw) and 0.0 <= float(param_raw) <= 1.0:
+                        if var_nom:
+                            contexto_vars[var_nom] = ("binom", (float(n_val), float(param_raw)))
+                    elif var_nom:
+                        contexto_vars[var_nom] = ("binom_n", (float(n_val),))
+
         for m in pat_def_pois.finditer(ln):
-            lam = float(m.group(2))
-            if lam > 0.0:
-                contexto_vars[m.group(1)] = ("poisson", (lam,))
+            hay_poisson_pregunta = True
+            var_nom = m.group(1)
+            lam_raw = m.group(2).strip()
+            if var_nom and re.fullmatch(_RE_NUM, lam_raw) and float(lam_raw) > 0.0:
+                contexto_vars[var_nom] = ("poisson", (float(lam_raw),))
+            elif var_nom:
+                contexto_vars[var_nom] = ("poisson_sym", ())
+
         for m in pat_def_chi.finditer(ln):
             df_val = int(m.group(2) or m.group(3))
             if df_val >= 1:
@@ -275,7 +415,8 @@ def verificar_enunciados_texto(
                 esp = _cuantil_simetrico(sci_stats.t, p_val, rep, df)
                 _registrar(
                     hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_t",
-                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol,
+                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol, tol_rel=tol_rel,
+                    spans_linea=spans_linea, span=m.span(),
                 )
 
         for m in pat_chi_sub.finditer(ln):
@@ -288,7 +429,8 @@ def verificar_enunciados_texto(
                 esp = _cuantil_cola_cercana(sci_stats.chi2, p_val, rep, df)
                 _registrar(
                     hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_chi2",
-                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol,
+                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol, tol_rel=tol_rel,
+                    spans_linea=spans_linea, span=m.span(),
                 )
         for m in pat_chi_int.finditer(ln):
             df, p_val, rep = int(m.group(1)), float(m.group(2)), float(m.group(3))
@@ -296,7 +438,8 @@ def verificar_enunciados_texto(
                 esp = _cuantil_cola_cercana(sci_stats.chi2, p_val, rep, df)
                 _registrar(
                     hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_chi2",
-                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol,
+                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol, tol_rel=tol_rel,
+                    spans_linea=spans_linea, span=m.span(),
                 )
 
         for m in pat_f.finditer(ln):
@@ -309,7 +452,8 @@ def verificar_enunciados_texto(
                 esp = _cuantil_cola_cercana(sci_stats.f, p_val, rep, d1, d2)
                 _registrar(
                     hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_F",
-                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol,
+                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol, tol_rel=tol_rel,
+                    spans_linea=spans_linea, span=m.span(),
                 )
 
         for m in pat_z.finditer(ln):
@@ -318,7 +462,8 @@ def verificar_enunciados_texto(
                 esp = _cuantil_simetrico(sci_stats.norm, p_val, rep)
                 _registrar(
                     hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_z",
-                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol,
+                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol, tol_rel=tol_rel,
+                    spans_linea=spans_linea, span=m.span(),
                 )
 
         for m in pat_phi.finditer(ln):
@@ -326,14 +471,54 @@ def verificar_enunciados_texto(
             esp = float(sci_stats.norm.cdf(x_val))
             _registrar(
                 hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="phi",
-                expresion=m.group(0), reportado=rep, esperado=esp, tol=tol,
+                expresion=m.group(0), reportado=rep, esperado=esp, tol=tol, tol_rel=tol_rel,
+                spans_linea=spans_linea, span=m.span(),
             )
+
+        for m in pat_prob_sub_p.finditer(ln):
+            p_sub = float(m.group(1))
+            var_nom, op = m.group(2), m.group(3)
+            k_raw, rep_raw = float(m.group(4)), float(m.group(5))
+            n_bin = _resolver_n_binomial_contexto(var_nom, contexto_vars, ultimo_binom_n)
+            if n_bin is not None and 0.0 <= p_sub <= 1.0:
+                esp_p = _prob_discreta(sci_stats.binom(n_bin, p_sub), op, k_raw)
+                if esp_p is not None:
+                    _registrar(
+                        hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="prob_binomial",
+                        expresion=m.group(0), reportado=rep_raw, esperado=esp_p,
+                        tol=tol, tol_rel=tol_rel, spans_linea=spans_linea, span=m.span(),
+                    )
+
+        for m in pat_cdf_poisson.finditer(ln):
+            var_nom = m.group(1)
+            k_raw, mu_val, rep_raw = float(m.group(2)), float(m.group(3)), float(m.group(4))
+            es_pois_var = contexto_vars.get(var_nom, ("", ()))[0] in ("poisson", "poisson_sym")
+            if (es_pois_var or hay_poisson_pregunta) and mu_val > 0.0:
+                esp_p = _prob_discreta(sci_stats.poisson(mu_val), "<=", k_raw)
+                if esp_p is not None:
+                    _registrar(
+                        hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="prob_poisson",
+                        expresion=m.group(0), reportado=rep_raw, esperado=esp_p,
+                        tol=tol, tol_rel=tol_rel, spans_linea=spans_linea, span=m.span(),
+                    )
+
+        for m in pat_prob_chi_inline.finditer(ln):
+            df_val = int(m.group(1) or m.group(2))
+            op, x_val, rep_raw = m.group(3), float(m.group(4)), float(m.group(5))
+            if df_val >= 1:
+                esp_p = _prob_continua(sci_stats.chi2(df_val), op, x_val)
+                if esp_p is not None:
+                    _registrar(
+                        hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="prob_chi2",
+                        expresion=m.group(0), reportado=rep_raw, esperado=esp_p,
+                        tol=tol, tol_rel=tol_rel, spans_linea=spans_linea, span=m.span(),
+                    )
 
         for m in pat_prob.finditer(ln):
             var_nom, op = m.group(1), m.group(2)
             k_raw, rep_raw = float(m.group(3)), float(m.group(4))
             spec = contexto_vars.get(var_nom)
-            if spec is None:
+            if spec is None or spec[0] in ("binom_n", "poisson_sym"):
                 continue
             familia, params = spec
             if familia == "binom":
@@ -348,10 +533,11 @@ def verificar_enunciados_texto(
             if esp_p is not None:
                 _registrar(
                     hallazgos, vistos, fuente=fuente, linea=num_ln, tipo=tipo_p,
-                    expresion=m.group(0), reportado=rep_raw, esperado=esp_p, tol=tol,
+                    expresion=m.group(0), reportado=rep_raw, esperado=esp_p,
+                    tol=tol, tol_rel=tol_rel, spans_linea=spans_linea, span=m.span(),
                 )
 
-    # Intervalos exactos (por oración/línea y respaldo por párrafo si se parte en varias líneas)
+    # Intervalos exactos (por línea y respaldo por párrafo si se parte en varias líneas)
     ventanas: list[tuple[int, str]] = []
     for num_ln, ln in enumerate(lineas, start=1):
         limpia_ln = ln.strip()
@@ -392,7 +578,8 @@ def verificar_enunciados_texto(
                         hallazgos, vistos, fuente=fuente, linea=num_ln,
                         tipo="clopper_pearson",
                         expresion=f"Clopper-Pearson(n={n_val}, s={s_val}, alpha={alpha:g})",
-                        reportado=[lim[0], lim[1]], esperado=[lo_e, hi_e], tol=tol,
+                        reportado=[lim[0], lim[1]], esperado=[lo_e, hi_e],
+                        tol=tol, tol_rel=tol_rel,
                     )
 
         if re.search(r"poisson[^\n.]{0,30}exact|exact[^\n.]{0,30}poisson|garwood", bloque, re.I):
@@ -411,10 +598,28 @@ def verificar_enunciados_texto(
                         hallazgos, vistos, fuente=fuente, linea=num_ln,
                         tipo="poisson_exacto",
                         expresion=f"Poisson-exacto(k={k_val}, T={exp_val:g}, alpha={alpha:g})",
-                        reportado=[lim[0], lim[1]], esperado=[lo_e, hi_e], tol=tol,
+                        reportado=[lim[0], lim[1]], esperado=[lo_e, hi_e],
+                        tol=tol, tol_rel=tol_rel,
                     )
 
-    return hallazgos
+    sin_verificar: list[dict[str, Any]] = []
+    for num_ln, ln in enumerate(lineas, start=1):
+        sin_verificar.extend(
+            _buscar_sin_verificar_en_linea(ln, num_ln, fuente, spans_linea.get(num_ln, ()))
+        )
+
+    return {"items": hallazgos, "sin_verificar": sin_verificar}
+
+
+def verificar_enunciados_texto(
+    texto: str,
+    *,
+    fuente: str = "",
+    tol: float = TOL_POR_DEFECTO,
+    tol_rel: float = TOL_REL_PROBABILIDAD,
+) -> list[dict[str, Any]]:
+    """Compatibilidad: devuelve solo la lista de ítems de `analizar_enunciados_texto`."""
+    return analizar_enunciados_texto(texto, fuente=fuente, tol=tol, tol_rel=tol_rel)["items"]
 
 
 def _archivos_enunciados_por_defecto(base: Path) -> list[Path]:
@@ -436,10 +641,11 @@ def verificar_enunciados(
     *,
     archivos: Sequence[Path] | None = None,
     tol: float = TOL_POR_DEFECTO,
+    tol_rel: float = TOL_REL_PROBABILIDAD,
 ) -> dict[str, Any]:
     """Recalcula cuantiles, probabilidades e intervalos en enunciados de `trabajo/<materia>/`.
 
-    Fuente: `docs/ROADMAP.md` §H.3 y `docs/pruebas_chat/estmat_gemini_2026-12-01.md`.
+    Fuente: `docs/ROADMAP.md` §H.3 y `docs/METODOLOGIA_ESTADISTICA.md` §5.
     Guarda el reporte en `trabajo/<materia>/13_verificacion_enunciados.json`.
     """
     _requiere_scipy()
@@ -451,6 +657,7 @@ def verificar_enunciados(
         )
 
     items: list[dict[str, Any]] = []
+    sin_verificar: list[dict[str, Any]] = []
     fuentes_str: list[str] = []
     for ruta in rutas:
         try:
@@ -458,25 +665,31 @@ def verificar_enunciados(
         except ValueError:
             rel = str(ruta)
         fuentes_str.append(rel)
-        items.extend(
-            verificar_enunciados_texto(ruta.read_text(encoding="utf-8"), fuente=rel, tol=tol)
+        res_doc = analizar_enunciados_texto(
+            ruta.read_text(encoding="utf-8"), fuente=rel, tol=tol, tol_rel=tol_rel
         )
+        items.extend(res_doc["items"])
+        sin_verificar.extend(res_doc["sin_verificar"])
 
     fallidos = [it for it in items if not it["ok"]]
     errores = [
         f"{it['archivo']}:{it['linea']} [{it['tipo']}] `{it['expresion']}` "
-        f"reporta {it['reportado']} vs esperado {it['esperado']} (dif={it['diferencia']})"
+        f"reporta {it['reportado']} vs esperado {it['esperado']} "
+        f"(dif={it['diferencia']}, rel={it['error_relativo']}, criterio={it['criterio_fallo']})"
         for it in fallidos
     ]
     salida: dict[str, Any] = {
         "materia": materia,
         "tol": tol,
+        "tol_rel_probabilidad": tol_rel,
         "archivos": fuentes_str,
         "n_verificados": len(items),
         "n_ok": len(items) - len(fallidos),
         "n_fallidos": len(fallidos),
+        "n_sin_verificar": len(sin_verificar),
         "valido": len(fallidos) == 0,
         "items": items,
+        "sin_verificar": sin_verificar,
         "errores": errores,
         "procedencia": construir_procedencia(base, tuple(fuentes_str)),
     }
@@ -487,6 +700,8 @@ def verificar_enunciados(
 
 __all__ = [
     "TOL_POR_DEFECTO",
+    "TOL_REL_PROBABILIDAD",
+    "analizar_enunciados_texto",
     "verificar_enunciados",
     "verificar_enunciados_texto",
 ]
