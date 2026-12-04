@@ -168,9 +168,9 @@ def test_consenso_tres_corridas_y_nombres_repetidos(tmp_path: Path):
     unis = {"u1": ["A"], "u2": ["B"]}
     f_ex = {f"P1_2025:Q{i}": (f"T{i}:1", "casi copia") for i in range(1, 5)}
 
-    r1 = tmp_path / "claude" / "estmat"
-    r2 = tmp_path / "gemini" / "estmat"
-    r3 = tmp_path / "gpt" / "estmat"
+    r1 = tmp_path / "claude" / "trabajo" / "estmat"
+    r2 = tmp_path / "gemini" / "trabajo" / "estmat"
+    r3 = tmp_path / "gpt" / "trabajo" / "estmat"
     _crear_corrida_estmat(
         r1, arquetipos=arqs, unidades=unis, p_base={"A": 0.4, "B": 0.6}, fuentes_examen=f_ex
     )
@@ -184,7 +184,87 @@ def test_consenso_tres_corridas_y_nombres_repetidos(tmp_path: Path):
     res = calcular_consenso([r1, r2, r3], semilla=2026, n_remuestras=200)
     assert res["n_corridas"] == 3
     assert len(res["corridas"]) == 3
-    assert set(res["corridas"]) == {"claude/estmat", "gemini/estmat", "gpt/estmat"}
+    assert set(res["corridas"]) == {
+        "claude/trabajo/estmat",
+        "gemini/trabajo/estmat",
+        "gpt/trabajo/estmat",
+    }
     assert res["esperadas_por_unidad"]["u1"]["promedio"] == pytest.approx(0.5, abs=1e-4)
     assert res["esperadas_por_unidad"]["u1"]["diferencia"] == pytest.approx(0.2, abs=1e-4)
     assert (r1 / "12_consenso.json").is_file()
+
+
+def test_consenso_edge_cases_csv_legacy_fuentes_y_taxonomia(tmp_path: Path):
+    from analisis_profesor.consenso import calcular_consenso
+
+    # 1. CSV escrito directamente con `adaptacion` (sin tilde), `-`, `casi_copia`, `bloom=-`,
+    #    variantes de fuente (`t1:2a`, `T1 : 2a`, `T2:1; T2:2` vs `T2:2, T2:1`),
+    #    incisos Q1a excluidos y `esperadas_por_unidad` con q05/q95 en 07_modelo.json.
+    c1 = tmp_path / "corrida1"
+    c2 = tmp_path / "corrida2"
+    for carp, mult in ((c1, 1.0), (c2, 1.2)):
+        carp.mkdir(parents=True)
+        (carp / "materia.toml").write_text(
+            '[arquetipos]\nA = ["Tema A", 20]\nB = ["Tema B", 20]\n'
+            '[unidades]\nu1 = ["A"]\nu2 = ["B"]\n',
+            encoding="utf-8",
+        )
+        mod = {
+            "K": ["A", "B"],
+            "p_base": {"A": 0.5, "B": 0.5},
+            "esperadas_por_unidad": {
+                "u1": {"arquetipos": ["A"], "media": 0.5 * mult, "q05": 0.3, "q95": 0.7},
+                "u2": {"arquetipos": ["B"], "media": 0.5, "q05": 0.2, "q95": 0.8},
+            },
+        }
+        (carp / "07_modelo.json").write_text(json.dumps(mod), encoding="utf-8")
+
+    enc = "item_id,arquetipo,fuente,nivel,alg,bloom,pasada\n"
+    (c1 / "05_etiquetas.csv").write_text(
+        enc
+        + 'P1_2025:Q1,A,t1:2a,adaptacion,1,-,1\n'
+        + 'P1_2025:Q1a,A,t1:2a,adaptacion,1,-,1\n'
+        + 'P1_2025:Q2,B,"T2:2; T2:1",casi_copia,2,aplicar,1\n'
+        + "P1_2025:Q3,A,-,nueva,0,recordar,1\n",
+        encoding="utf-8",
+    )
+    (c2 / "05_etiquetas.csv").write_text(
+        enc
+        + 'P1_2025:Q1,A,"T1 : 2a",adaptación,1,-,1\n'
+        + 'P1_2025:Q1a,A,"T1 : 2a",adaptación,1,-,1\n'
+        + 'P1_2025:Q2,B,"t2:1, t2:2",casi copia,2,aplicar,1\n'
+        + "P1_2025:Q3,A,ninguna,-,0,recordar,1\n",
+        encoding="utf-8",
+    )
+
+    res = calcular_consenso([c1, c2], semilla=2026, n_remuestras=100)
+    # Q1a excluido sin 03_items.jsonl -> solo Q1, Q2, Q3 (3 IDs comunes)
+    assert res["n_ids_examen_comunes"] == 3
+    assert res["acuerdo_reciclaje"]["fuente"]["alfa"] == pytest.approx(1.0, abs=1e-4)
+    assert res["acuerdo_reciclaje"]["nivel"]["alfa"] == pytest.approx(1.0, abs=1e-4)
+    assert res["n_pares_reciclaje_comunes"] == 2
+    assert res["esperadas_por_unidad"]["u1"]["ic_90_por_corrida"] == {
+        "corrida1": [0.3, 0.7],
+        "corrida2": [0.3, 0.7],
+    }
+
+    # 2. Taxonomía incompatible sin [unidades] en corrida2 -> NO hereda [unidades] de corrida1
+    c_incomp1 = tmp_path / "incomp1"
+    c_incomp2 = tmp_path / "incomp2"
+    c_incomp1.mkdir()
+    c_incomp2.mkdir()
+    (c_incomp1 / "materia.toml").write_text(
+        '[arquetipos]\nA = ["Suficiencia", 25]\n[unidades]\nsuficiencia = ["A"]\n',
+        encoding="utf-8",
+    )
+    (c_incomp1 / "07_modelo.json").write_text(
+        json.dumps({"K": ["A"], "nombres": {"A": "Suficiencia"}, "p_base": {"A": 0.9}}),
+        encoding="utf-8",
+    )
+    (c_incomp2 / "07_modelo.json").write_text(
+        json.dumps({"K": ["A"], "nombres": {"A": "Teoria distinta"}, "p_base": {"A": 0.5}}),
+        encoding="utf-8",
+    )
+    res_inc = calcular_consenso([c_incomp1, c_incomp2], semilla=2026, n_remuestras=50)
+    assert len(res_inc["esperadas_por_unidad"]["suficiencia"]["por_corrida"]) == 1
+    assert any("no se heredan las unidades" in av for av in res_inc["avisos"])

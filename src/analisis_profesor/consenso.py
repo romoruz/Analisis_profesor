@@ -7,6 +7,7 @@ Solo utiliza librería estándar a nivel módulo.
 """
 from __future__ import annotations
 
+import csv
 import json
 import re
 import statistics
@@ -15,9 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from analisis_profesor.config import leer_config_materia
-from analisis_profesor.esquemas import NIVELES_RECICLAJE, Etiqueta, Item, leer_jsonl
+from analisis_profesor.esquemas import NIVELES_RECICLAJE, Item, leer_jsonl
 from analisis_profesor.estadistica import alfa_krippendorff
-from analisis_profesor.etiquetas import leer_etiquetas
 from analisis_profesor.modelo import calcular_esperadas_por_unidad
 from analisis_profesor.procedencia import sha256_archivo
 
@@ -49,41 +49,110 @@ def _resolver_rutas_trabajos(trabajos: Sequence[str | Path]) -> list[Path]:
 
 
 def _etiquetas_corridas(rutas: Sequence[Path]) -> list[str]:
-    """Asigna nombres únicos y legibles a cada carpeta, desambiguando basenames repetidos."""
-    base_nombres = [r.name for r in rutas]
-    if len(set(base_nombres)) == len(base_nombres):
-        return base_nombres
-    con_padre = [f"{r.parent.name}/{r.name}" for r in rutas]
-    if len(set(con_padre)) == len(con_padre):
-        return con_padre
+    """Asigna nombres únicos subiendo niveles de ruta solo lo necesario para desambiguar."""
+    max_partes = max(len(r.parts) for r in rutas)
+    for prof in range(1, max_partes + 1):
+        cands = ["/".join(r.parts[-prof:]) for r in rutas]
+        if len(set(cands)) == len(cands):
+            return cands
     return [f"{r.name}#{i}" for i, r in enumerate(rutas, start=1)]
 
 
-def _es_item_examen(et: Etiqueta, items_por_id: Mapping[str, Item]) -> bool:
-    if it := items_por_id.get(et.item_id):
+def _es_id_examen_crudo(item_id: str, items_por_id: Mapping[str, Item]) -> bool:
+    if it := items_por_id.get(item_id):
         return it.tipo_doc == "examen" and not it.padre_id
-    doc_id, _, resto = et.item_id.partition(":")
+    doc_id, _, resto = item_id.partition(":")
+    if not re.fullmatch(r"Q?\d+", resto.strip(), re.I):
+        return False
     return bool(
-        resto.upper().startswith("Q") or re.match(r"^(?:P[1-9]\d*|final)(?:_|$)", doc_id, re.I)
+        resto.strip().upper().startswith("Q")
+        or re.match(r"^(?:P[1-9]\d*|final)(?:_|$)", doc_id, re.I)
     )
 
 
 def _normalizar_fuente(fuente: str) -> str:
-    limpia = fuente.strip()
-    if limpia == "" or limpia == "-" or limpia.lower() == "ninguna":
+    """Normaliza IDs de fuente tolerando mayúsculas, espacios en `:` y separadores múltiples."""
+    bruta = fuente.strip()
+    if bruta == "" or bruta == "-" or bruta.lower() == "ninguna":
         return "ninguna"
-    if limpia.lower() == "clase":
-        return "clase"
-    return limpia
+    partes = [p.strip() for p in re.split(r"[,;+/|]+", bruta) if p.strip()]
+    tokens: list[str] = []
+    for parte in partes:
+        if parte == "-" or parte.lower() == "ninguna":
+            continue
+        limpia = re.sub(r"\s*:\s*", ":", " ".join(parte.split())).lower()
+        tokens.append(limpia)
+    if not tokens:
+        return "ninguna"
+    unicos = sorted(set(tokens))
+    return " + ".join(unicos)
 
 
 def _normalizar_nivel(nivel: str) -> str | None:
-    limpia = nivel.strip()
-    if not limpia:
+    limpia = " ".join(nivel.strip().lower().replace("_", " ").split())
+    if limpia in ("", "-", "ninguno", "ninguna"):
         return None
-    if limpia == "adaptacion":
+    if limpia in ("adaptacion", "adaptación"):
         return "adaptación"
+    if limpia == "casi copia":
+        return "casi copia"
+    if limpia == "nueva":
+        return "nueva"
     return limpia
+
+
+def _leer_examenes_csv_tolerante(
+    ruta_csv: Path, items_por_id: Mapping[str, Item]
+) -> dict[str, tuple[str, str | None]]:
+    """Lee pasada 1 de `05_etiquetas.csv` sin fallar ante variantes de `nivel`, `bloom` o rasgos."""
+    salida: dict[str, tuple[str, str | None]] = {}
+    with open(ruta_csv, encoding="utf-8", newline="") as f:
+        lector = csv.DictReader(f)
+        campos = list(lector.fieldnames or [])
+        if "item_id" not in campos:
+            raise ValueError(f"{ruta_csv.name}: falta la columna obligatoria `item_id`")
+        for idx, fila in enumerate(lector, start=2):
+            item_id = (fila.get("item_id") or "").strip()
+            if not item_id:
+                raise ValueError(f"{ruta_csv.name}:{idx}: `item_id` vacío")
+            pasada_raw = (fila.get("pasada") or "").strip()
+            pasada = int(pasada_raw) if pasada_raw else 1
+            if pasada != 1 or item_id in salida:
+                continue
+            if not _es_id_examen_crudo(item_id, items_por_id):
+                continue
+            fuente_norm = _normalizar_fuente(fila.get("fuente") or "")
+            nivel_norm = _normalizar_nivel(fila.get("nivel") or "")
+            salida[item_id] = (fuente_norm, nivel_norm)
+    return salida
+
+
+def _nombres_arquetipos(mod: Mapping[str, Any], cfg: Mapping[str, Any]) -> dict[str, str]:
+    nombres = mod.get("nombres") or {}
+    if isinstance(nombres, Mapping) and nombres:
+        return {str(k): str(v).strip() for k, v in nombres.items()}
+    arqs = cfg.get("arquetipos") or {}
+    return {str(k): str(v[0]).strip() for k, v in arqs.items() if v}
+
+
+def _taxonomia_compatible(
+    mod_dest: Mapping[str, Any],
+    cfg_dest: Mapping[str, Any],
+    unidades_ref: Mapping[str, Sequence[str]],
+    nombres_ref: Mapping[str, str],
+) -> bool:
+    p_base = mod_dest.get("p_base") or {}
+    arqs_en_ref = {str(k) for lst in unidades_ref.values() for k in lst}
+    if not arqs_en_ref or not (arqs_en_ref <= set(p_base)):
+        return False
+    nombres_dest = _nombres_arquetipos(mod_dest, cfg_dest)
+    if set(nombres_dest) != set(nombres_ref):
+        return False
+    for k, nom_r in nombres_ref.items():
+        nom_d = nombres_dest.get(k, "")
+        if nom_r and nom_d and nom_r.lower() != nom_d.lower():
+            return False
+    return True
 
 
 def _cargar_datos_corrida(carpeta: Path) -> dict[str, Any]:
@@ -93,7 +162,7 @@ def _cargar_datos_corrida(carpeta: Path) -> dict[str, Any]:
     mod = json.loads(ruta_mod.read_text(encoding="utf-8"))
 
     has_cfg = (carpeta / "materia.toml").is_file() or (carpeta / "materia.json").is_file()
-    cfg = leer_config_materia(carpeta) if has_cfg else {"unidades": {}, "rasgos": {}}
+    cfg = leer_config_materia(carpeta) if has_cfg else {"unidades": {}, "arquetipos": {}}
     esp_u = mod.get("esperadas_por_unidad") or {}
     if not esp_u and cfg.get("unidades"):
         esp_u = calcular_esperadas_por_unidad(mod, cfg["unidades"])
@@ -104,20 +173,17 @@ def _cargar_datos_corrida(carpeta: Path) -> dict[str, Any]:
     )
 
     ruta_etiq = carpeta / "05_etiquetas.csv"
-    examen_por_id: dict[str, Etiqueta] = {}
-    if ruta_etiq.is_file():
-        etiquetas = leer_etiquetas(ruta_etiq, rasgos={})
-        for et in etiquetas:
-            if et.pasada != 1 or et.item_id in examen_por_id:
-                continue
-            if _es_item_examen(et, items_por_id):
-                examen_por_id[et.item_id] = et
+    tiene_etiquetas = ruta_etiq.is_file()
+    examen_por_id = (
+        _leer_examenes_csv_tolerante(ruta_etiq, items_por_id) if tiene_etiquetas else {}
+    )
 
     return {
         "carpeta": carpeta,
         "modelo": mod,
         "cfg": cfg,
         "esperadas_por_unidad": esp_u,
+        "tiene_etiquetas": tiene_etiquetas,
         "examen_por_id": examen_por_id,
     }
 
@@ -131,10 +197,7 @@ def _calcular_alfa_seguro(
     semilla: int,
     usar_numpy: bool | None,
 ) -> dict[str, Any]:
-    limpias = [
-        [v for v in fila if v is not None and v != ""]
-        for fila in unidades
-    ]
+    limpias = [[v for v in fila if v is not None and v != ""] for fila in unidades]
     validas = [f for f in limpias if len(f) >= 2]
     if len(validas) < 2:
         return {
@@ -178,14 +241,30 @@ def calcular_consenso(
     rutas = _resolver_rutas_trabajos(trabajos)
     nombres = _etiquetas_corridas(rutas)
     datos = [_cargar_datos_corrida(r) for r in rutas]
+    avisos: list[str] = [AVISO_SESGOS_IA]
 
-    # Respaldo de [unidades] si alguna corrida no las declaró pero comparte claves
-    unidades_ref = next(
-        (d["cfg"].get("unidades") for d in datos if d["cfg"].get("unidades")), {}
+    # Hereda [unidades] solo si la corrida carece de ellas y comparte exactamente la taxonomía
+    idx_ref = next(
+        (i for i, d in enumerate(datos) if d["cfg"].get("unidades")),
+        None,
     )
-    for d in datos:
-        if not d["esperadas_por_unidad"] and unidades_ref:
-            d["esperadas_por_unidad"] = calcular_esperadas_por_unidad(d["modelo"], unidades_ref)
+    if idx_ref is not None:
+        unidades_ref = datos[idx_ref]["cfg"]["unidades"]
+        nombres_ref = _nombres_arquetipos(datos[idx_ref]["modelo"], datos[idx_ref]["cfg"])
+        for i, d in enumerate(datos):
+            if d["esperadas_por_unidad"]:
+                continue
+            if _taxonomia_compatible(d["modelo"], d["cfg"], unidades_ref, nombres_ref):
+                d["esperadas_por_unidad"] = calcular_esperadas_por_unidad(d["modelo"], unidades_ref)
+                avisos.append(
+                    f"La corrida {nombres[i]!r} heredó `[unidades]` de {nombres[idx_ref]!r} "
+                    "al coincidir sus arquetipos."
+                )
+            else:
+                avisos.append(
+                    f"La corrida {nombres[i]!r} no declara `[unidades]` y sus arquetipos "
+                    f"difieren de {nombres[idx_ref]!r}; no se heredan las unidades."
+                )
 
     orden_unidades: list[str] = []
     vistas_u: set[str] = set()
@@ -195,19 +274,25 @@ def calcular_consenso(
                 vistas_u.add(nom_u)
                 orden_unidades.append(nom_u)
 
-    avisos: list[str] = [AVISO_SESGOS_IA]
     if not orden_unidades:
         avisos.append(
             "Ninguna corrida tiene `[unidades]` ni `esperadas_por_unidad`; "
             "la tabla por unidad quedó vacía."
         )
+
     esperadas_out: dict[str, dict[str, Any]] = {}
     for nom_u in orden_unidades:
         por_corrida: dict[str, float] = {}
+        ic_por_corrida: dict[str, list[float]] = {}
         for nom_c, d in zip(nombres, datos, strict=True):
             info_u = d["esperadas_por_unidad"].get(nom_u)
             if isinstance(info_u, Mapping) and info_u.get("media") is not None:
                 por_corrida[nom_c] = round(float(info_u["media"]), 3)
+                if info_u.get("q05") is not None and info_u.get("q95") is not None:
+                    ic_por_corrida[nom_c] = [
+                        round(float(info_u["q05"]), 3),
+                        round(float(info_u["q95"]), 3),
+                    ]
         vals = list(por_corrida.values())
         if len(vals) < len(nombres):
             faltan = [c for c in nombres if c not in por_corrida]
@@ -216,7 +301,7 @@ def calcular_consenso(
             esp_media = sum(vals) / len(vals)
             dif_u = max(vals) - min(vals)
             std_u = statistics.stdev(vals) if len(vals) >= 2 else 0.0
-            esperadas_out[nom_u] = {
+            entrada_u: dict[str, Any] = {
                 "por_corrida": por_corrida,
                 "promedio": round(esp_media, 3),
                 "diferencia": round(dif_u, 3),
@@ -224,23 +309,36 @@ def calcular_consenso(
                 "desviacion_estandar": round(std_u, 4),
                 "n_corridas": len(vals),
             }
+            if ic_por_corrida:
+                entrada_u["ic_90_por_corrida"] = ic_por_corrida
+            esperadas_out[nom_u] = entrada_u
 
+    for nom_c, d in zip(nombres, datos, strict=True):
+        if not d["tiene_etiquetas"]:
+            avisos.append(f"Falta `05_etiquetas.csv` en la corrida {nom_c!r}.")
+
+    n_ex_por_corrida = {
+        nom_c: len(d["examen_por_id"]) for nom_c, d in zip(nombres, datos, strict=True)
+    }
     sets_examen = [set(d["examen_por_id"]) for d in datos]
     comunes = sorted(set.intersection(*sets_examen)) if all(sets_examen) else []
+    no_compartidos = {
+        nom_c: cnt - len(comunes)
+        for nom_c, cnt in n_ex_por_corrida.items()
+        if cnt > len(comunes)
+    }
+    if no_compartidos:
+        avisos.append(
+            f"Hay IDs de examen no compartidos fuera de la intersección común: {no_compartidos}."
+        )
     if len(comunes) < 2:
         avisos.append(
             f"Solo hay {len(comunes)} IDs de examen comunes entre corridas "
             "(se requieren >= 2 para α de Krippendorff)."
         )
 
-    unidades_fuente = [
-        [_normalizar_fuente(d["examen_por_id"][eid].fuente) for d in datos]
-        for eid in comunes
-    ]
-    unidades_nivel = [
-        [_normalizar_nivel(d["examen_por_id"][eid].nivel) for d in datos]
-        for eid in comunes
-    ]
+    unidades_fuente = [[d["examen_por_id"][eid][0] for d in datos] for eid in comunes]
+    unidades_nivel = [[d["examen_por_id"][eid][1] for d in datos] for eid in comunes]
 
     alfa_fuente = _calcular_alfa_seguro(
         unidades_fuente,
@@ -257,16 +355,22 @@ def calcular_consenso(
         semilla=semilla,
         usar_numpy=usar_numpy,
     )
+    for nom_campo, info_a in (("fuente", alfa_fuente), ("nivel", alfa_nivel)):
+        if info_a.get("varianza_nula") and (info_a.get("n_unidades") or 0) >= 2:
+            avisos.append(
+                f"Varianza nula en `{nom_campo}` (todas las etiquetas caen en una sola "
+                "categoría); α=1.0 refleja ausencia de variación."
+            )
 
     pares_comunes: list[dict[str, Any]] = []
     desacuerdos: list[dict[str, Any]] = []
     for eid in comunes:
         fuentes_r = {
-            nom_c: _normalizar_fuente(d["examen_por_id"][eid].fuente)
+            nom_c: d["examen_por_id"][eid][0]
             for nom_c, d in zip(nombres, datos, strict=True)
         }
         niveles_r = {
-            nom_c: (_normalizar_nivel(d["examen_por_id"][eid].nivel) or "")
+            nom_c: (d["examen_por_id"][eid][1] or "")
             for nom_c, d in zip(nombres, datos, strict=True)
         }
         vals_f = list(fuentes_r.values())
@@ -292,7 +396,13 @@ def calcular_consenso(
     huellas: dict[str, dict[str, str]] = {}
     for nom_c, r in zip(nombres, rutas, strict=True):
         h_c: dict[str, str] = {}
-        for fn in ("07_modelo.json", "05_etiquetas.csv", "materia.toml", "materia.json"):
+        for fn in (
+            "07_modelo.json",
+            "05_etiquetas.csv",
+            "03_items.jsonl",
+            "materia.toml",
+            "materia.json",
+        ):
             p_fn = r / fn
             if p_fn.is_file():
                 h_c[fn] = sha256_archivo(p_fn)
@@ -303,6 +413,7 @@ def calcular_consenso(
         "rutas": [str(r) for r in rutas],
         "semilla": semilla,
         "n_corridas": len(rutas),
+        "n_ids_examen_por_corrida": n_ex_por_corrida,
         "n_ids_examen_comunes": len(comunes),
         "ids_examen_comunes": comunes,
         "exploratorio": len(comunes) < 10,
