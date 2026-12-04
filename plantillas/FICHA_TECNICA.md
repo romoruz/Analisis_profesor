@@ -12,6 +12,11 @@ Generada el {{fecha}} · protocolo v{{version}} · {{n_examenes}} exámenes mold
 |---|---|---|---|---|
 
 ## 2. Temas
+### Preguntas esperadas por unidad
+| Unidad | Tipos | Preguntas esperadas | Intervalo 90 % |
+|---|---|---|---|
+
+### Por tema (arquetipo)
 | Tipo | Tema | p(sale) | Intervalo 90 % | Sensibilidad | Puntos esperados | Nivel típico | Dificultad media | Evidencia |
 |---|---|---|---|---|---|---|---|---|
 

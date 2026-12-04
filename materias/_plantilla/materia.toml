@@ -17,8 +17,9 @@ ya_examinado_este_semestre = []  # arquetipos que ya salieron (se castigan con r
 
 [formato]                        # se deduce de los exámenes molde si se deja vacío
 preguntas = { "4" = 1.0 }        # número de preguntas: peso
-minutos = [75, 100]
+minutos = []                     # vacío = [0.8·mín, 1.15·máx] de los exámenes molde
 puntos_por_pregunta = []
+# puntos_total = 100             # si se fija, manda sobre la mediana de los exámenes molde
 
 # Arquetipos: letra = ["descripción", minutos]
 [arquetipos]
@@ -36,13 +37,22 @@ puntos_por_pregunta = []
 [restricciones]
 # obligatorios = ["T"]
 # al_menos_uno_de = [["H", "I", "J", "K"]]
+# a_lo_mas = { contraste = 2 }
 # puntos = { T = 20 }
 
 # Rúbrica propia: nombre = [peso, base, máximo]. Si se omite, base del Anexo A + extras del perfil.
 [rasgos]
+
+# Horas de estudio por arquetipo (opcional; por defecto 1 + dificultad_media/2).
+# [horas_estudio]
+# A = 2.5
 
 [modelo]                         # hiperparámetros; casi nunca hay que tocarlos
 semilla = 2026
 beta = 6
 suavizado = 0.3
 rho = 0.6
+
+# Agrupación del temario en unidades (arquetipos -> unidad; tabla en ficha)
+# [unidades]
+# unidad_1 = ["A", "B"]

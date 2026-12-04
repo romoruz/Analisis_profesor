@@ -24,6 +24,7 @@ from analisis_profesor.dificultad import score_item
 from analisis_profesor.esquemas import Item, leer_jsonl
 from analisis_profesor.etiquetas import leer_etiquetas
 from analisis_profesor.modelo import calcular_modelo, derivar_puntos_molde
+from analisis_profesor.procedencia import construir_procedencia
 from analisis_profesor.salida import escribir_entregables
 
 try:
@@ -111,9 +112,10 @@ def asignar_puntos_examen(
     return pts_red
 
 
-def _cargar_puntos_molde_respaldo(
+def cargar_puntos_molde_respaldo(
     base: Path, mod: Mapping, cfg_materia: Mapping
 ) -> dict:
+    """Obtiene los puntos del molde desde `07_modelo.json` o `03_items.jsonl`."""
     puntos_molde = mod.get("parametros_derivados", {}).get("puntos_molde")
     if isinstance(puntos_molde, dict) and (
         puntos_molde.get("por_arquetipo") or puntos_molde.get("total")
@@ -124,7 +126,7 @@ def _cargar_puntos_molde_respaldo(
     if not ruta_items.is_file() or not ruta_etiq.is_file():
         return {}
     items = list(leer_jsonl(ruta_items, Item))
-    etiquetas = leer_etiquetas(ruta_etiq, rasgos=cfg_materia["rasgos"])
+    etiquetas = leer_etiquetas(ruta_etiq)
     molde_docs = [m for m in cfg_materia.get("objetivo", {}).get("molde", []) if m]
     return derivar_puntos_molde(items, etiquetas, molde_docs, cfg_materia.get("arquetipos", {}))
 
@@ -254,9 +256,12 @@ def armar_simulacros(
         str(k): float(v)
         for k, v in (cfg_materia.get("restricciones", {}).get("puntos") or {}).items()
     }
-    puntos_molde = _cargar_puntos_molde_respaldo(base, mod, cfg_materia)
+    puntos_molde = cargar_puntos_molde_respaldo(base, mod, cfg_materia)
     mediana_por_arq = puntos_molde.get("por_arquetipo") or {}
-    total_molde = puntos_molde.get("total")
+    puntos_total_cfg = cfg_materia["formato"].get("puntos_total")
+    total_molde = (
+        float(puntos_total_cfg) if puntos_total_cfg is not None else puntos_molde.get("total")
+    )
     rng = _crear_rng_armado(semilla, usar_numpy=usar_numpy)
     usados: set[str] = set()
     familias: set[str] = set()
@@ -355,6 +360,17 @@ def armar_simulacros(
         "relajaciones_por_tipo": relajaciones_tipo,
         "avisos_relajacion": avisos,
         "examenes": examenes,
+        "procedencia": construir_procedencia(
+            base,
+            (
+                "materia.toml",
+                "materia.json",
+                "06_dificultad.json",
+                "07_modelo.json",
+                "08_banco.md",
+                "08_verificacion.json",
+            ),
+        ),
     }
     (base / "simulacros.json").write_text(
         json.dumps(salida, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"

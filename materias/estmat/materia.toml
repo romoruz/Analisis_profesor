@@ -17,6 +17,7 @@ ya_examinado_este_semestre = []
 preguntas = { "5" = 0.6, "6" = 0.4 }
 minutos = [120, 165]
 puntos_por_pregunta = []
+puntos_total = 100
 
 [arquetipos]
 T = ["Teoría: definiciones, opción múltiple, interpretación de conceptos (Parte I)", 20]
@@ -49,7 +50,7 @@ contraste = ["H", "I", "J", "K"]
 # Anunciado por el profe: 1-2 preguntas obligatorias de contraste y parte de teoría.
 obligatorios = ["T"]
 al_menos_uno_de = [["H", "I", "J", "K"]]
-# a_lo_mas = { contraste = 2 }   # se activa con la tarea G.1b
+a_lo_mas = { contraste = 2 }
 puntos = { T = 20 }
 
 [rasgos]

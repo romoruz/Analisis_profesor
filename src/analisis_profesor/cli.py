@@ -16,11 +16,7 @@ from pathlib import Path
 from analisis_profesor import __version__
 
 PENDIENTES: dict[str, tuple[str, str]] = {
-    "ficha": ("Fase G (G.5)", "-> entregables/FICHA_TECNICA.md desde los JSON"),
-    "plan": ("Fase G (G.4)", "-> 11_plan.json: plan de cobertura de estudio"),
-    "verificar-enunciados": ("Fase H (H.3)", "recalcula cuantiles y probabilidades de enunciados"),
     "consenso": ("Fase H (H.2)", "compara corridas de distintas IAs por unidad"),
-    "evaluar": ("Fase H (H.4)", "puntúa una predicción congelada contra el examen real"),
 }
 
 LIBRERIAS = {  # nombre de import: para qué sirve
@@ -88,6 +84,11 @@ def main(argv: list[str] | None = None) -> int:
     s_ver.add_argument("materia", help="id de la materia en trabajo/<id>/")
     s_ver.add_argument("--timeout", type=float, default=15.0, help="límite por ejercicio (s)")
     s_ver.add_argument("--id", dest="ids", action="append", help="solo verificar IDs indicados")
+    s_ver.add_argument(
+        "--archivo",
+        default=None,
+        help="archivo markdown alternativo a 08_banco.md (ej. 10_verificacion_guia.md)",
+    )
     s_arm = sub.add_parser("armar", help="arma simulacros y genera entregables")
     s_arm.add_argument("materia", help="id de la materia en trabajo/<id>/")
     s_arm.add_argument("--n", type=int, default=5, help="número de simulacros a generar")
@@ -96,9 +97,41 @@ def main(argv: list[str] | None = None) -> int:
     s_arm.add_argument("--sin-pdf", action="store_true", help="no compilar simulacros.tex a PDF")
     s_val = sub.add_parser("validar-guia", help="verifica citas y cifras de GUIA_PARCIAL.md")
     s_val.add_argument("materia", help="id de la materia en trabajo/<id>/")
-    s_val.add_argument("--guia", default=None, help="ruta alternativa a GUIA_PARCIAL.md")
+    s_val.add_argument("--guia", default=None, help="ruta alternativa a GUIA_PARCIAL.md o dir .tex")
+    s_val.add_argument(
+        "--completa",
+        action="store_true",
+        help="revisa los .tex de entregables/guia_completa/ (G.9)",
+    )
     s_val.add_argument(
         "--tolerancia", type=float, default=0.011, help="tolerancia numérica contra 07_modelo.json"
+    )
+    s_plan = sub.add_parser("plan", help="07_modelo.json + 06_dificultad.json -> 11_plan.json")
+    s_plan.add_argument("materia", help="id de la materia en trabajo/<id>/")
+    s_plan.add_argument(
+        "--ponderar-desempeno",
+        action="store_true",
+        help="multiplica puntos esperados por (1 + fracción perdida) si hay calificaciones",
+    )
+    s_ficha = sub.add_parser("ficha", help="JSONs -> entregables/FICHA_TECNICA.md")
+    s_ficha.add_argument("materia", help="id de la materia en trabajo/<id>/")
+    s_vene = sub.add_parser(
+        "verificar-enunciados",
+        help="recalcula cuantiles, probabilidades e intervalos de SIMULACROS.md y guías (H.3)",
+    )
+    s_vene.add_argument("materia", help="id de la materia en trabajo/<id>/")
+    s_vene.add_argument("--archivo", default=None, help="ruta alternativa al archivo a revisar")
+    s_vene.add_argument(
+        "--tolerancia", type=float, default=5e-4, help="tolerancia máxima frente a scipy"
+    )
+    s_eval = sub.add_parser(
+        "evaluar",
+        help="puntúa una predicción congelada contra el examen real etiquetado (H.4)",
+    )
+    s_eval.add_argument("materia", help="id de la materia en trabajo/<id>/")
+    s_eval.add_argument("examen", help="id de examen en 05_etiquetas.csv o ruta a JSON etiquetado")
+    s_eval.add_argument(
+        "--prediccion", default=None, help="ruta alternativa al JSON de predicción congelada"
     )
     for nombre, (_fase, ayuda) in PENDIENTES.items():
         s = sub.add_parser(nombre, help=ayuda)
@@ -222,6 +255,8 @@ def main(argv: list[str] | None = None) -> int:
             f"delta={inf['media']}, IC BCa={ic}, p_perm={inf['p_permutacion']}, "
             f"conclusión={inf['conclusion']})."
         )
+        for aviso in res.get("avisos", []):
+            print(f"  Aviso: {aviso}")
         return 0
     if a.cmd == "modelo":
         ruta_etiq = Path("trabajo") / a.materia / "05_etiquetas.csv"
@@ -240,10 +275,13 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"Modelo calculado en trabajo/{a.materia}/07_modelo.json "
             f"(R={res['n_simulaciones']}, molde={res['n_examenes_molde']}, "
-            f"p_dem={res['probabilidad_demostracion']:.3f}):"
+            f"p_dem={res['probabilidad_demostracion']:.3f}, "
+            f"tasa_acept={res['tasa_aceptacion']:.1%}):"
         )
         for aviso in res.get("parametros_derivados", {}).get("avisos_rotacion", []):
             print(f"  Aviso rotación: {aviso}")
+        for aviso in res.get("avisos_modelo", []):
+            print(f"  Aviso: {aviso}")
         for p_item in sorted(res["predicciones"], key=lambda d: -d["p_media"]):
             print(
                 f"  {p_item['arquetipo']}: base={p_item['p_media']:.3f} "
@@ -264,18 +302,27 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  Grupo {g_nom}: base={g_info['p_base']:.3f}{ic_txt}{sens_txt}")
         return 0
     if a.cmd == "verificar":
-        ruta_banco = Path("trabajo") / a.materia / "08_banco.md"
-        if not ruta_banco.is_file():
-            print(f"Error: no existe {ruta_banco}", file=sys.stderr)
-            return 1
-        from analisis_profesor.banco import verificar_banco
+        from analisis_profesor.banco import resolver_ruta_verificacion, verificar_banco
 
-        res = verificar_banco(a.materia, timeout_s=a.timeout, ids=a.ids)
+        base = Path("trabajo") / a.materia
+        ruta_archivo, ruta_salida_json, _ = resolver_ruta_verificacion(base, a.archivo)
+        if not ruta_archivo.is_file():
+            print(f"Error: no existe {ruta_archivo}", file=sys.stderr)
+            return 1
+
+        res = verificar_banco(
+            a.materia,
+            timeout_s=a.timeout,
+            ids=a.ids,
+            ruta_banco=ruta_archivo if a.archivo else None,
+            ruta_salida=ruta_salida_json,
+        )
         for item in res["resultados"]:
             marca = {"ok": "OK", "manual": "MN", "fallo": "XX", "timeout": "TO"}[item["estado"]]
-            print(f"  [{marca}] {item['id']} ({item['arquetipo']}) -> {item['estado']}")
+            arq_txt = f" ({item['arquetipo']})" if item["arquetipo"] else ""
+            print(f"  [{marca}] {item['id']}{arq_txt} -> {item['estado']}")
         print(
-            f"Verificación completada en trabajo/{a.materia}/08_verificacion.json: "
+            f"Verificación completada en {ruta_salida_json}: "
             f"{res['verificados']}/{res['total']} verificados "
             f"({res['automaticos_ok']} automáticos OK, {res['manuales']} manuales, "
             f"{res['automaticos_fallidos']} fallidos)."
@@ -330,6 +377,35 @@ def main(argv: list[str] | None = None) -> int:
         base = Path("trabajo") / a.materia
         ruta_items = base / "03_items.jsonl"
         ruta_modelo = base / "07_modelo.json"
+        if a.completa:
+            dir_completa = Path(a.guia) if a.guia else (base / "entregables" / "guia_completa")
+            for req in (ruta_items, ruta_modelo):
+                if not req.is_file():
+                    print(f"Error: no existe {req}", file=sys.stderr)
+                    return 1
+            if not dir_completa.is_dir():
+                print(f"Error: no existe {dir_completa}", file=sys.stderr)
+                return 1
+            from analisis_profesor.validacion_guia import validar_guia_completa
+
+            res = validar_guia_completa(
+                a.materia, dir_completa=dir_completa, tolerancia=a.tolerancia
+            )
+            estado = "VÁLIDA" if res["valida"] else "INVÁLIDA"
+            print(
+                f"Validación de guía completa ({a.materia}): {estado} -> "
+                f"{base / '09_validacion_guia_completa.json'}"
+            )
+            print(
+                f"  enelexamen: {res['n_enelexamen']}; ejemplos: {res['n_ejemplos']}; "
+                f"\\verificado: {res['n_verificado']}/{res['bloques_ok']} OK"
+            )
+            for aviso in res["avisos"]:
+                print(f"  Aviso: {aviso}")
+            for err in res["errores"]:
+                print(f"  Error: {err}")
+            return 0 if res["valida"] else 1
+
         guia_path = Path(a.guia) if a.guia else (base / "entregables" / "GUIA_PARCIAL.md")
         for req in (ruta_items, ruta_modelo, guia_path):
             if not req.is_file():
@@ -340,17 +416,95 @@ def main(argv: list[str] | None = None) -> int:
         res = validar_guia(a.materia, ruta_guia=guia_path, tolerancia=a.tolerancia)
         estado = "VÁLIDA" if res["valida"] else "INVÁLIDA"
         n_k = len(res["arquetipos_en_tabla"]) + len(res["arquetipos_faltantes"])
+        desf = res.get("salidas_desfasadas", [])
+        desf_txt = f"; salidas desfasadas: {len(desf)}" if desf else ""
         print(f"Validación de guía ({a.materia}): {estado} -> {base / '09_validacion_guia.json'}")
         print(
             f"  IDs citados: {res['n_ids_citados']} "
             f"(inexistentes: {len(res['ids_inexistentes'])}); "
-            f"temas validados: {res['temas_validados']}/{n_k}"
+            f"temas validados: {res['temas_validados']}/{n_k}{desf_txt}"
         )
         for aviso in res["avisos"]:
             print(f"  Aviso: {aviso}")
         for err in res["errores"]:
             print(f"  Error: {err}")
         return 0 if res["valida"] else 1
+    if a.cmd == "plan":
+        ruta_mod = Path("trabajo") / a.materia / "07_modelo.json"
+        if not ruta_mod.is_file():
+            print(f"Error: no existe {ruta_mod}", file=sys.stderr)
+            return 1
+        from analisis_profesor.plan import calcular_plan
+
+        res = calcular_plan(a.materia, ponderar_desempeno=a.ponderar_desempeno)
+        print(
+            f"Plan de estudio guardado en trabajo/{a.materia}/11_plan.json "
+            f"(R={res['n_simulaciones']}, horas={res['horas_totales']:.1f}, "
+            f"puntos_esp={res['total_puntos_esperados']:.1f}):"
+        )
+        for f_row in res["filas"]:
+            print(
+                f"  {f_row['orden']}. {f_row['arquetipo']}: {f_row['horas']:.1f}h "
+                f"(acum={f_row['horas_acumuladas']:.1f}h), "
+                f"{f_row['pct_puntos_acumulado']:.1f}% pts, "
+                f"P(>=50%)={f_row['p_al_menos_50_pct']:.1%}"
+            )
+        return 0
+    if a.cmd == "ficha":
+        base = Path("trabajo") / a.materia
+        for req in (base / "07_modelo.json", base / "06_dificultad.json"):
+            if not req.is_file():
+                print(f"Error: no existe {req}", file=sys.stderr)
+                return 1
+        from analisis_profesor.ficha import generar_ficha_tecnica
+
+        destino = generar_ficha_tecnica(a.materia)
+        print(f"Ficha técnica escrita en {destino}.")
+        return 0
+    if a.cmd == "verificar-enunciados":
+        from analisis_profesor.enunciados import verificar_enunciados
+
+        archivos_opt = [Path(a.archivo)] if a.archivo else None
+        try:
+            res = verificar_enunciados(a.materia, archivos=archivos_opt, tol=a.tolerancia)
+        except (FileNotFoundError, ImportError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        estado = "OK" if res["valido"] else "CON ERRORES"
+        print(
+            f"Verificación de enunciados ({a.materia}): {estado} -> "
+            f"trabajo/{a.materia}/13_verificacion_enunciados.json "
+            f"({res['n_ok']}/{res['n_verificados']} OK)"
+        )
+        for err in res["errores"]:
+            print(f"  Error: {err}")
+        return 0 if res["valido"] else 1
+    if a.cmd == "evaluar":
+        from analisis_profesor.evaluar import evaluar_prediccion
+
+        try:
+            res = evaluar_prediccion(
+                a.materia,
+                a.examen,
+                ruta_prediccion=Path(a.prediccion) if a.prediccion else None,
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        mm = res["metricas_modelo"]
+        bu = res["baselines"]["uniforme"]
+        bf = res["baselines"]["solo_frecuencia"]
+        af = res["afirmaciones"]
+        print(
+            f"Evaluación ({a.materia}, {res['examen']}, exploratorio n={res['n_preguntas_examen']} "
+            f"pregs, {mm['n_arquetipos']} arqs): "
+            f"Brier_arq={mm['brier_arquetipos']:.4f} "
+            f"(unif={bu['brier_arquetipos']:.4f}, frec={bf['brier_arquetipos']:.4f}), "
+            f"Brier_unid={mm['brier_unidades']:.4f}, MAE_unid={mm['mae_preguntas_unidad']:.3f}, "
+            f"afirmaciones={af['cumplidas']}/{af['total']} "
+            f"(indet={af['indeterminadas']})"
+        )
+        return 0
     fase, _ = PENDIENTES[a.cmd]
     print(f"PENDIENTE: `{a.cmd}` se implementa en la {fase} (docs/ROADMAP.md). "
           "Mientras tanto, haz este paso a mano según el Anexo C de PROTOCOLO.md.")

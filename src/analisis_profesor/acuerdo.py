@@ -66,10 +66,15 @@ def calcular_acuerdo(
     base = (raiz_trabajo or Path("trabajo")) / materia
     cfg = leer_config_materia(base)
     rasgos_cfg = cfg["rasgos"]
+    rasgos_opc = cfg.get("rasgos_perfil", ())
 
-    etiqs_base = leer_etiquetas(base / "05_etiquetas.csv", rasgos=rasgos_cfg)
+    etiqs_base = leer_etiquetas(
+        base / "05_etiquetas.csv", rasgos=rasgos_cfg, rasgos_opcionales=rasgos_opc
+    )
     etiqs_contra = (
-        leer_etiquetas(ruta_contra, rasgos=rasgos_cfg) if ruta_contra is not None else None
+        leer_etiquetas(ruta_contra, rasgos=rasgos_cfg, rasgos_opcionales=rasgos_opc)
+        if ruta_contra is not None
+        else None
     )
     grupos = _emparejar_etiquetas(etiqs_base, etiqs_contra)
 

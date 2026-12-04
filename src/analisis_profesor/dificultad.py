@@ -19,7 +19,8 @@ from analisis_profesor.estadistica import (
     permutacion_cambio_signo,
     wilcoxon_pareado,
 )
-from analisis_profesor.etiquetas import leer_etiquetas
+from analisis_profesor.etiquetas import campos_etiquetas_csv, leer_etiquetas
+from analisis_profesor.procedencia import construir_procedencia
 
 try:
     import numpy as np
@@ -430,6 +431,40 @@ def robustez(
     }
 
 
+def _desempeno_por_arquetipo(
+    registros: Sequence[_RegistroDificultad],
+    *,
+    puntos_max_defecto: float = 2.5,
+) -> list[dict]:
+    """Resume puntos perdidos por arquetipo cuando hay ítems con calificación."""
+    acum: dict[str, list[float]] = {}
+    conteo: dict[str, int] = {}
+    for r in registros:
+        if r.puntos is None or r.arquetipo in ("", "-"):
+            continue
+        pmax = r.puntos_max if r.puntos_max and r.puntos_max > 0 else puntos_max_defecto
+        perdido = max(0.0, float(pmax) - float(r.puntos))
+        par = acum.setdefault(r.arquetipo, [0.0, 0.0])
+        par[0] += perdido
+        par[1] += float(pmax)
+        conteo[r.arquetipo] = conteo.get(r.arquetipo, 0) + 1
+
+    salida: list[dict] = []
+    for k, (perd, tot) in acum.items():
+        pct = round(100.0 * perd / tot, 1) if tot > 0 else 0.0
+        salida.append(
+            {
+                "arquetipo": k,
+                "n": conteo[k],
+                "puntos_perdidos": round(perd, 2),
+                "de": round(tot, 2),
+                "pct_perdido": pct,
+            }
+        )
+    salida.sort(key=lambda d: (-d["pct_perdido"], -d["puntos_perdidos"], d["arquetipo"]))
+    return salida
+
+
 def contra_calificaciones(
     registros: Sequence[_RegistroDificultad],
     rasgos_cfg: Mapping[str, tuple[float, int, int]],
@@ -473,6 +508,9 @@ def contra_calificaciones(
         "n_remuestras": res["n_remuestras"],
         "exploratorio": res["exploratorio"],
         "conclusion": conclusion_comparacion(ic_bca_rep, p_perm_rep),
+        "por_arquetipo": _desempeno_por_arquetipo(
+            registros, puntos_max_defecto=puntos_max_defecto
+        ),
     }
 
 
@@ -489,13 +527,30 @@ def calcular_dificultad(
     """Calcula `06_dificultad.json` en `trabajo/<materia>/` usando `05_etiquetas.csv`."""
     base = (raiz_trabajo or Path("trabajo")) / materia
     cfg = leer_config_materia(base)
-    rasgos_cfg = cfg["rasgos"]
+    rasgos_cfg_raw = cfg["rasgos"]
+    extras_perfil = set(cfg.get("rasgos_perfil", ()))
 
     ruta_items = base / "03_items.jsonl"
     items_por_id = (
         {it.id: it for it in leer_jsonl(ruta_items, Item)} if ruta_items.is_file() else {}
     )
-    etiquetas = leer_etiquetas(base / "05_etiquetas.csv", rasgos=rasgos_cfg)
+    ruta_etiq = base / "05_etiquetas.csv"
+    etiquetas = leer_etiquetas(
+        ruta_etiq, rasgos=rasgos_cfg_raw, rasgos_opcionales=extras_perfil
+    )
+    campos_csv = set(campos_etiquetas_csv(ruta_etiq))
+    rasgos_ausentes = [
+        r for r in rasgos_cfg_raw if r in extras_perfil and r not in campos_csv
+    ]
+    rasgos_cfg = {k: v for k, v in rasgos_cfg_raw.items() if k not in rasgos_ausentes}
+    avisos = (
+        [
+            "Faltan columnas de rasgos del perfil en 05_etiquetas.csv; se excluyen "
+            f"del score (pesos renormalizados): {', '.join(rasgos_ausentes)}."
+        ]
+        if rasgos_ausentes
+        else []
+    )
     registros = _construir_registros(etiquetas, rasgos_cfg, items_por_id)
 
     def _en_alcance(r: _RegistroDificultad) -> bool:
@@ -535,6 +590,7 @@ def calcular_dificultad(
 
     pts_cfg = cfg["formato"].get("puntos_por_pregunta") or []
     puntos_max_def = float(pts_cfg[0]) if pts_cfg else 2.5
+    desempeno = _desempeno_por_arquetipo(registros, puntos_max_defecto=puntos_max_def)
     emp = contra_calificaciones(
         registros,
         rasgos_cfg,
@@ -600,6 +656,8 @@ def calcular_dificultad(
     resultado = {
         "semilla": semilla,
         "rasgos": {k: {"peso": v[0], "base": v[1], "max": v[2]} for k, v in rasgos_cfg.items()},
+        "rasgos_ausentes": rasgos_ausentes,
+        "avisos": avisos,
         "todo_el_curso": todo,
         "alcance_objetivo": {k: alcance[k] for k in claves_alcance},
         "robustez_todo": rob_todo,
@@ -609,6 +667,10 @@ def calcular_dificultad(
         "dificultad_total_examen": dificultad_total_examen,
         "examenes_detalle": examenes_detalle,
         "contra_calificaciones": emp,
+        "desempeno_por_arquetipo": desempeno,
+        "procedencia": construir_procedencia(
+            base, ("materia.toml", "materia.json", "03_items.jsonl", "05_etiquetas.csv")
+        ),
     }
     (base / "06_dificultad.json").write_text(
         json.dumps(resultado, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"

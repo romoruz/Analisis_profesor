@@ -19,6 +19,35 @@ RASGOS_POR_DEFECTO: dict[str, tuple[float, int, int]] = {
     "casos": (0.4, 1, 4),
 }
 
+# Rasgos extra por perfil del Anexo A de PROTOCOLO.md (se suman a RASGOS_POR_DEFECTO)
+PERFILES_RASGOS: dict[str, dict[str, tuple[float, int, int]]] = {
+    "analisis": {
+        "epsilon_delta": (0.8, 0, 2),
+        "contraejemplo": (0.8, 0, 2),
+    },
+    "algebra": {
+        "abstraccion": (0.8, 0, 3),
+        "construccion": (0.8, 0, 2),
+    },
+    "probabilidad_estadistica": {
+        "soporte": (0.8, 0, 2),
+        "distribucion": (0.8, 0, 2),
+        "asintotico": (0.8, 0, 2),
+    },
+    "optimizacion": {
+        "modelado": (0.8, 0, 2),
+        "sensibilidad": (0.8, 0, 2),
+    },
+    "ecuaciones_diferenciales": {
+        "no_hiperbolico": (0.8, 0, 1),
+        "global": (0.8, 0, 1),
+    },
+    "computacional": {
+        "algoritmo": (0.8, 0, 2),
+        "complejidad": (0.8, 0, 2),
+    },
+}
+
 # Rubrica usada en `legacy/estudio_parciales/nucleo/dificultad.py` (SD-II)
 RASGOS_LEGACY_SD2: dict[str, tuple[float, int, int]] = {
     "pasos": (0.6, 1, 5),
@@ -246,14 +275,25 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
     elif ruta_json is not None:
         crudo = json.loads(ruta_json.read_text(encoding="utf-8"))
 
+    perfil = str(crudo.get("perfil", "")).strip()
+    if perfil and perfil not in PERFILES_RASGOS:
+        raise ValueError(
+            f"perfil desconocido en materia.toml: {perfil!r} "
+            f"(válidos: {sorted(PERFILES_RASGOS)})"
+        )
+
     rasgos_raw = crudo.get("rasgos") or {}
     if rasgos_raw:
         rasgos = {
             str(nombre): (float(vals[0]), int(vals[1]), int(vals[2]))
             for nombre, vals in rasgos_raw.items()
         }
+        rasgos_perfil: list[str] = []
     else:
         rasgos = dict(RASGOS_POR_DEFECTO)
+        rasgos_perfil = list(PERFILES_RASGOS[perfil]) if perfil else []
+        if perfil:
+            rasgos.update(PERFILES_RASGOS[perfil])
 
     arquetipos_raw = crudo.get("arquetipos") or {}
     arquetipos = {
@@ -276,10 +316,15 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
 
     formato_raw = crudo.get("formato") or {}
     preguntas_raw = formato_raw.get("preguntas") or {"4": 1.0}
+    puntos_total_raw = formato_raw.get("puntos_total")
+    puntos_total = float(puntos_total_raw) if puntos_total_raw is not None else None
+    if puntos_total is not None and puntos_total <= 0:
+        raise ValueError("formato.puntos_total debe ser > 0")
     formato = {
         "preguntas": {str(k): float(v) for k, v in preguntas_raw.items()},
-        "minutos": [float(m) for m in formato_raw.get("minutos", [75, 100])],
+        "minutos": [float(m) for m in formato_raw.get("minutos", [])],
         "puntos_por_pregunta": [float(p) for p in formato_raw.get("puntos_por_pregunta", [])],
+        "puntos_total": puntos_total,
     }
 
     modelo_raw = crudo.get("modelo") or {}
@@ -291,6 +336,7 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
 
     rest_raw = crudo.get("restricciones") or {}
     al_menos_raw = rest_raw.get("al_menos_uno_de") or []
+    a_lo_mas_raw = rest_raw.get("a_lo_mas") or {}
     puntos_raw = rest_raw.get("puntos") or {}
     restricciones = {
         "obligatorios": [str(k) for k in rest_raw.get("obligatorios", [])],
@@ -298,6 +344,7 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
             [str(k) for k in (grp if isinstance(grp, (list, tuple)) else [grp])]
             for grp in al_menos_raw
         ],
+        "a_lo_mas": {str(nom): int(lim) for nom, lim in a_lo_mas_raw.items()},
         "puntos": {str(k): float(v) for k, v in puntos_raw.items()},
     }
     grupos_raw = crudo.get("grupos") or {}
@@ -305,17 +352,47 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
         str(nom): [str(k) for k in (vals if isinstance(vals, (list, tuple)) else [vals])]
         for nom, vals in grupos_raw.items()
     }
+    unidades_raw = crudo.get("unidades") or {}
+    unidades: dict[str, list[str]] = {}
+    vistos_unidades: dict[str, str] = {}
+    for nom, vals in unidades_raw.items():
+        lista_u = [str(k) for k in (vals if isinstance(vals, (list, tuple)) else [vals])]
+        if arquetipos:
+            desconocidos_u = [k for k in lista_u if k not in arquetipos]
+            if desconocidos_u:
+                raise ValueError(
+                    f"Arquetipos desconocidos en [unidades.{nom}]: {desconocidos_u}"
+                )
+        for k in lista_u:
+            if k in vistos_unidades:
+                raise ValueError(
+                    f"Arquetipo duplicado en [unidades]: {k!r} en "
+                    f"{vistos_unidades[k]!r} y {str(nom)!r}"
+                )
+            vistos_unidades[k] = str(nom)
+        unidades[str(nom)] = lista_u
+    horas_raw = crudo.get("horas_estudio") or {}
+    horas_estudio: dict[str, float] = {}
+    for k_h, val_h in horas_raw.items():
+        h_f = float(val_h)
+        if h_f <= 0:
+            raise ValueError(f"horas_estudio[{k_h!r}] debe ser > 0 (llegó {val_h})")
+        horas_estudio[str(k_h)] = h_f
 
     return {
         "id": str(crudo.get("id", "")),
         "nombre": str(crudo.get("nombre", "")),
         "profesor": str(crudo.get("profesor", "")),
         "semestre": str(crudo.get("semestre", "")),
+        "perfil": perfil,
         "objetivo": objetivo,
         "formato": formato,
         "arquetipos": arquetipos,
         "rasgos": rasgos,
+        "rasgos_perfil": rasgos_perfil,
         "modelo": modelo,
         "restricciones": restricciones,
         "grupos": grupos,
+        "unidades": unidades,
+        "horas_estudio": horas_estudio,
     }

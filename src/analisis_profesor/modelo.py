@@ -16,6 +16,7 @@ from analisis_profesor.config import leer_config_materia
 from analisis_profesor.esquemas import Etiqueta, Item, Prediccion, leer_jsonl
 from analisis_profesor.estadistica import intervalo_jeffreys
 from analisis_profesor.etiquetas import leer_etiquetas
+from analisis_profesor.procedencia import construir_procedencia
 
 try:
     import numpy as np
@@ -192,6 +193,18 @@ def _preparar_contexto_simulacion(
             f"Hay {len(obligatorios_idx)} obligatorios en restricciones, pero N máximo es {max_nv}."
         )
 
+    grupos_raw = cfg.get("grupos") or {}
+    a_lo_mas_cfg = _validar_a_lo_mas(
+        rest_cfg.get("a_lo_mas"),
+        grupos_raw,
+        k_lista,
+        [k_lista[j] for j in obligatorios_idx],
+    )
+    a_lo_mas_idx = [
+        ({k_lista.index(str(k)) for k in grupos_raw[nom] if str(k) in k_lista}, lim)
+        for nom, lim in a_lo_mas_cfg.items()
+    ]
+
     return {
         "p": p,
         "K": k_lista,
@@ -208,8 +221,39 @@ def _preparar_contexto_simulacion(
         "pi_molde": cfg["pi_molde"],
         "obligatorios_idx": obligatorios_idx,
         "al_menos_uno_idx": al_menos_uno_idx,
+        "a_lo_mas_idx": a_lo_mas_idx,
         "usar_np": usar_np,
     }
+
+
+def _validar_a_lo_mas(
+    a_lo_mas_raw: Mapping[str, int] | None,
+    grupos: Mapping[str, Sequence[str]],
+    k_validos: Collection[str],
+    obligatorios: Sequence[str] = (),
+) -> dict[str, int]:
+    """Valida `restricciones.a_lo_mas` contra `[grupos]` y devuelve `{grupo: limite}`."""
+    k_set = set(k_validos)
+    ob_set = set(obligatorios)
+    res: dict[str, int] = {}
+    for nom_raw, lim_raw in (a_lo_mas_raw or {}).items():
+        nom = str(nom_raw)
+        lim = int(lim_raw)
+        if lim < 0:
+            raise ValueError(f"Límite negativo en restricciones.a_lo_mas[{nom!r}]: {lim}")
+        if nom not in grupos:
+            raise ValueError(f"Grupo desconocido en restricciones.a_lo_mas: {nom!r}")
+        arqs_grp = {str(k) for k in grupos[nom] if str(k) in k_set}
+        if not arqs_grp:
+            raise ValueError(
+                f"Ningún arquetipo del grupo {nom!r} en a_lo_mas existe en [arquetipos]"
+            )
+        if sum(1 for k in ob_set if k in arqs_grp) > lim:
+            raise ValueError(
+                f"Los obligatorios exceden restricciones.a_lo_mas[{nom!r}]={lim}"
+            )
+        res[nom] = lim
+    return res
 
 
 def _sortear_theta(ctx: Mapping, rng, pi: float | None = None):
@@ -284,6 +328,10 @@ def _intentar_examen_bajo_theta(
     if al_menos_uno and not all(any(j in grp for j in elig) for grp in al_menos_uno):
         return None, q_usado
 
+    a_lo_mas = ctx["a_lo_mas_idx"]
+    if a_lo_mas and any(sum(1 for j in elig if j in grp) > lim for grp, lim in a_lo_mas):
+        return None, q_usado
+
     cob = ctx["cob"]
     if cob and rng.random() < ctx["kappa"]:
         elegidos_k = {k_lista[j] for j in elig}
@@ -309,6 +357,29 @@ def _resolver_grupos(
         arqs_por_grupo.append(arqs)
         indices.append({k_idx[k] for k in arqs})
     return nombres, arqs_por_grupo, indices
+
+
+def calcular_esperadas_por_unidad(
+    modelo_json: Mapping,
+    unidades: Mapping[str, Sequence[str]],
+) -> dict[str, dict]:
+    """Suma `p_base` por unidad del temario desde un `07_modelo.json` ya calculado.
+
+    Fuente: `docs/ROADMAP.md` §H.1 y `docs/pruebas_chat/estmat_gemini_2026-12-01.md`: dado que
+    cada examen simulado sortea arquetipos sin reemplazo, la media esperada por unidad es
+    $\\sum_{k \\in U} p_{\\text{base}}(k)$.
+    """
+    p_base = modelo_json.get("p_base") or {}
+    salida: dict[str, dict] = {}
+    for nom, lista in unidades.items():
+        arqs = [str(k) for k in lista if str(k) in p_base]
+        if not arqs:
+            continue
+        salida[str(nom)] = {
+            "arquetipos": arqs,
+            "media": round(sum(float(p_base[k]) for k in arqs), 3),
+        }
+    return salida
 
 
 def _cuantiles_muestras(
@@ -411,6 +482,7 @@ def _simula_con_grupos(
     guardar: bool = False,
     grupos_idx: Sequence[set[int]] = (),
 ):
+    """Ejecuta `R` simulaciones aceptadas y devuelve `(probs, examenes, probs_g, acc, intentos)`."""
     usar_np = np is not None and not isinstance(rng, _RngPuro)
     ctx = _preparar_contexto_simulacion(cfg, beta=beta, rho=rho, kappa=kappa, usar_np=usar_np)
     k_lista = ctx["K"]
@@ -418,8 +490,11 @@ def _simula_con_grupos(
     cuenta_g = [0.0] * len(grupos_idx)
     ex: list[list[str]] = []
     acc = 0
+    intentos = 0
+    max_intentos = max(R * 1000, 100_000)
 
-    while acc < R:
+    while acc < R and intentos < max_intentos:
+        intentos += 1
         th_m, th_n, p_mol = _sortear_theta(ctx, rng, pi=pi)
         elig, _ = _intentar_examen_bajo_theta(ctx, rng, th_m, th_n, p_mol)
         if elig is None:
@@ -436,9 +511,16 @@ def _simula_con_grupos(
         if guardar:
             ex.append([k_lista[j] for j in elig])
 
+    if acc < R:
+        lo, hi = ctx["lo"], ctx["hi"]
+        raise ValueError(
+            f"Ventana de minutos [{lo}, {hi}] demasiado estrecha: solo {acc}/{R} exámenes "
+            f"aceptados tras {intentos} intentos."
+        )
+
     probs = cuenta / R if usar_np else [c / R for c in cuenta]
     probs_g = [c / R for c in cuenta_g]
-    return probs, ex, probs_g
+    return probs, ex, probs_g, acc, intentos
 
 
 def simula(
@@ -458,7 +540,7 @@ def simula(
     Berger, Bernardo y Sun `arXiv:1504.02689` en `docs/INVESTIGACION.md`).
     Preserva exactamente la secuencia de llamadas a `rng` respecto a `legacy/`.
     """
-    probs, ex, _ = _simula_con_grupos(
+    probs, ex, _probs_g, _acc, _intentos = _simula_con_grupos(
         cfg, R, rng, beta=beta, pi=pi, rho=rho, kappa=kappa, guardar=guardar
     )
     return probs, ex
@@ -476,7 +558,7 @@ def _rejilla_con_grupos(
     tabla = []
     tabla_g = []
     for vals in itertools.product(*(malla[n] for n in nombres)):
-        p, _, p_g = _simula_con_grupos(
+        p, _, p_g, _, _ = _simula_con_grupos(
             cfg, R, rng, **dict(zip(nombres, vals, strict=True)), grupos_idx=grupos_idx
         )
         tabla.append([float(x) for x in p])
@@ -527,15 +609,49 @@ def corre(
     k_lista = list(cfg["arquetipos"])
     g_nombres, g_arqs, g_indices = _resolver_grupos(cfg, k_lista)
 
-    base, ex, base_g = _simula_con_grupos(
+    base, ex, base_g, n_acc, n_intentos = _simula_con_grupos(
         cfg, R, rng, guardar=True, grupos_idx=g_indices
     )
+    tasa_acept = n_acc / n_intentos if n_intentos > 0 else 0.0
+    lo_min, hi_min = float(cfg["ventana"][0]), float(cfg["ventana"][1])
+    avisos_modelo: list[str] = []
+    if tasa_acept < 0.05:
+        avisos_modelo.append(
+            f"Tasa de aceptación baja ({tasa_acept:.1%}, {n_acc}/{n_intentos} intentos) "
+            f"para la ventana [{lo_min:g}, {hi_min:g}] min (< 5 %); "
+            "considera ampliar la ventana de minutos."
+        )
     out: dict = {
         "K": k_lista,
         "nombres": {k: cfg["arquetipos"][k][0] for k in k_lista},
         "minutos": {k: cfg["arquetipos"][k][1] for k in k_lista},
+        "ventana_minutos": [lo_min, hi_min],
+        "tasa_aceptacion": round(tasa_acept, 4),
+        "n_aceptados_simulacion": n_acc,
+        "n_intentos_simulacion": n_intentos,
+        "avisos_modelo": avisos_modelo,
         "p_base": {k: round(float(v), 3) for k, v in zip(k_lista, base, strict=True)},
     }
+    u_raw = cfg.get("unidades") or {}
+    k_idx = {k: i for i, k in enumerate(k_lista)}
+    u_nombres: list[str] = []
+    u_arqs: list[list[str]] = []
+    u_indices: list[list[int]] = []
+    for nom_u, lst_u in u_raw.items():
+        arqs_u = [str(k) for k in lst_u if str(k) in k_idx]
+        if arqs_u:
+            u_nombres.append(str(nom_u))
+            u_arqs.append(arqs_u)
+            u_indices.append([k_idx[k] for k in arqs_u])
+    esperadas_u: dict[str, dict] = {
+        nom_u: {
+            "arquetipos": arqs_u,
+            "media": round(sum(float(base[j]) for j in idxs_u), 3),
+        }
+        for nom_u, arqs_u, idxs_u in zip(u_nombres, u_arqs, u_indices, strict=True)
+    }
+    if esperadas_u:
+        out["esperadas_por_unidad"] = esperadas_u
     p_grupos: dict[str, dict] = {
         nom: {
             "arquetipos": arqs_g,
@@ -582,6 +698,16 @@ def corre(
             for nom, lo_g, hi_g in zip(g_nombres, gq05, gq95, strict=True):
                 p_grupos[nom]["p_q05"] = round(float(lo_g), 3)
                 p_grupos[nom]["p_q95"] = round(float(hi_g), 3)
+
+        if u_nombres and q_muestras:
+            q_unidades = [
+                [sum(float(fila[j]) for j in idxs_u) for idxs_u in u_indices]
+                for fila in q_muestras
+            ]
+            uq05, uq95, _ = _cuantiles_muestras(q_unidades, len(u_nombres), usar_np=usar_np)
+            for nom_u, lo_u, hi_u in zip(u_nombres, uq05, uq95, strict=True):
+                esperadas_u[nom_u]["q05"] = round(float(lo_u), 3)
+                esperadas_u[nom_u]["q95"] = round(float(hi_u), 3)
 
         dem_arqs_list = list(cfg.get("demostracion", {}).get("arquetipos", []))
         dem_set = set(dem_arqs_list)
@@ -824,8 +950,10 @@ def derivar_puntos_molde(
         doc_id, tipo_doc, _f, _p = _clasificar_item(et, items_por_id)
         if tipo_doc != "examen" or (molde_set and doc_id not in molde_set):
             continue
-        total_pregs_doc[doc_id] += 1
         it = items_por_id.get(et.item_id)
+        if it is not None and it.optativa:
+            continue
+        total_pregs_doc[doc_id] += 1
         if it is None or it.puntos_max is None or it.puntos_max <= 0:
             continue
         pts = float(it.puntos_max)
@@ -861,6 +989,8 @@ def construir_cfg_desde_etiquetas(
     Regla para `material`: 2 puntos por ejercicio de tarea del alcance repartidos entre sus
     incisos, +1 si el ejercicio se repite en una tarea posterior (detectado vía
     `04_similitud.json` o `fuente`), 1 por lámina/clase del alcance y 0.5 si `examinable=False`.
+    Para `parcial = "final"` con moldes de múltiples parciales (`docs/METODOLOGIA_ESTADISTICA.md`
+    §5), cada examen del parcial `p` recibe peso `|molde| / (|P| * n_p)` en `molde`.
 
     Diferencia conocida frente a `legacy/.../sistemas_dinamicos_ii/src/config_parcial3.py`:
     `05_etiquetas.csv` no incluye columna `seccion` ni descuentos manuales por antigüedad a la
@@ -928,18 +1058,38 @@ def construir_cfg_desde_etiquetas(
         preguntas_examen.append((et, doc_id, fecha or "9999-99-99", parcial))
 
     objetivo = config.get("objetivo", {})
+    parcial_obj = str(objetivo.get("parcial", "")).strip().upper()
     molde_cfg = [m for m in objetivo.get("molde", []) if m]
     if molde_cfg:
         molde_docs = set(molde_cfg)
     else:
-        parcial_obj = str(objetivo.get("parcial", "")).upper()
         molde_docs = {
             doc_id
             for doc_id, (_f, par) in examenes_meta.items()
             if not parcial_obj or par.upper() == parcial_obj
         }
+        if not molde_docs and parcial_obj == "FINAL":
+            molde_docs = set(examenes_meta)
 
-    molde: Counter[str] = Counter()
+    pesos_molde_doc: dict[str, float] = {}
+    ponderar_final = False
+    if parcial_obj == "FINAL":
+        docs_por_parcial: dict[str, list[str]] = {}
+        for doc_id in sorted(molde_docs):
+            if doc_id not in examenes_meta:
+                continue
+            par_doc = examenes_meta[doc_id][1].strip().upper() or doc_id.upper()
+            docs_por_parcial.setdefault(par_doc, []).append(doc_id)
+        n_parciales = len(docs_por_parcial)
+        if n_parciales > 1:
+            n_docs_molde = sum(len(ds) for ds in docs_por_parcial.values())
+            ponderar_final = True
+            for ds in docs_por_parcial.values():
+                peso_p = n_docs_molde / (n_parciales * len(ds))
+                for d_id in ds:
+                    pesos_molde_doc[d_id] = peso_p
+
+    molde: dict[str, float | int] = {}
     ya_visto = objetivo.get("ya_examinado_este_semestre", [])
     rotacion_set: set[str] = {k for k in ya_visto if k in k_set}
     semestre_cfg = str(config.get("semestre", ""))
@@ -959,7 +1109,12 @@ def construir_cfg_desde_etiquetas(
         if et.arquetipo not in k_set:
             continue
         if doc_id in molde_docs:
-            molde[et.arquetipo] += 1
+            if ponderar_final:
+                molde[et.arquetipo] = float(molde.get(et.arquetipo, 0.0)) + pesos_molde_doc.get(
+                    doc_id, 1.0
+                )
+            else:
+                molde[et.arquetipo] = int(molde.get(et.arquetipo, 0)) + 1
         elif examen_en_semestre_actual(
             fecha,
             semestre=semestre_cfg,
@@ -1032,8 +1187,33 @@ def construir_cfg_desde_etiquetas(
     formato = config.get("formato", {})
     preg_cfg = formato.get("preguntas") or {"4": 1.0}
     n_dist = {int(k): float(v) for k, v in preg_cfg.items()}
-    mins = formato.get("minutos") or [75.0, 100.0]
-    ventana = (float(mins[0]), float(mins[-1]))
+
+    minutos_por_doc: dict[str, float] = {}
+    for et, doc_id, _fecha, _parcial in preguntas_examen:
+        if doc_id not in molde_docs:
+            continue
+        if et.minutos is not None and et.minutos > 0:
+            min_q = float(et.minutos)
+        elif et.arquetipo in arquetipos_cfg:
+            min_q = float(arquetipos_cfg[et.arquetipo][1])
+        else:
+            min_q = 0.0
+        minutos_por_doc[doc_id] = minutos_por_doc.get(doc_id, 0.0) + min_q
+    minutos_molde = {
+        d: round(minutos_por_doc[d], 2) for d in sorted(minutos_por_doc) if minutos_por_doc[d] > 0
+    }
+
+    mins = formato.get("minutos") or []
+    if mins:
+        ventana = (float(mins[0]), float(mins[-1]))
+        ventana_origen = "explicita"
+    elif minutos_molde:
+        vals_m = list(minutos_molde.values())
+        ventana = (round(0.8 * min(vals_m), 2), round(1.15 * max(vals_m), 2))
+        ventana_origen = "molde"
+    else:
+        ventana = (75.0, 100.0)
+        ventana_origen = "defecto"
     modelo_cfg = config.get("modelo", {})
     rest_cfg = config.get("restricciones") or {}
     ob_cfg = [str(k) for k in rest_cfg.get("obligatorios", [])]
@@ -1053,12 +1233,6 @@ def construir_cfg_desde_etiquetas(
             )
         al_cfg.append(validos_grp)
 
-    pts_cfg = {str(k): float(v) for k, v in (rest_cfg.get("puntos") or {}).items()}
-    restricciones_out = {
-        "obligatorios": ob_cfg,
-        "al_menos_uno_de": al_cfg,
-        "puntos": pts_cfg,
-    }
     grupos_raw = config.get("grupos") or {}
     grupos_out = {
         str(nom): [str(k) for k in lst if str(k) in k_set]
@@ -1066,10 +1240,25 @@ def construir_cfg_desde_etiquetas(
     }
     grupos_out = {nom: arqs for nom, arqs in grupos_out.items() if arqs}
 
+    a_lo_mas_cfg = _validar_a_lo_mas(
+        rest_cfg.get("a_lo_mas"), grupos_out, k_set, ob_cfg
+    )
+    pts_cfg = {str(k): float(v) for k, v in (rest_cfg.get("puntos") or {}).items()}
+    restricciones_out = {
+        "obligatorios": ob_cfg,
+        "al_menos_uno_de": al_cfg,
+        "a_lo_mas": a_lo_mas_cfg,
+        "puntos": pts_cfg,
+    }
+
     cfg_salida = {
         "arquetipos": {k: (arquetipos_cfg[k][0], arquetipos_cfg[k][1]) for k in arquetipos_cfg},
         "material": {k: round(material[k], 4) for k in arquetipos_cfg if material[k] > 0},
-        "molde": {k: molde[k] for k in arquetipos_cfg if molde[k] > 0},
+        "molde": {
+            k: (round(molde[k], 4) if ponderar_final else molde[k])
+            for k in arquetipos_cfg
+            if molde.get(k, 0) > 0
+        },
         "pi_molde": pi_molde,
         "rotacion": sorted(rotacion_set),
         "rho": float(modelo_cfg.get("rho", 0.6)),
@@ -1079,16 +1268,27 @@ def construir_cfg_desde_etiquetas(
         "beta": float(modelo_cfg.get("beta", 6.0)),
         "suavizado": float(modelo_cfg.get("suavizado", 0.3)),
     }
-    if ob_cfg or al_cfg or pts_cfg:
+    if ob_cfg or al_cfg or a_lo_mas_cfg or pts_cfg:
         cfg_salida["restricciones"] = restricciones_out
     if grupos_out:
         cfg_salida["grupos"] = grupos_out
+    unidades_raw = config.get("unidades") or {}
+    unidades_out = {
+        str(nom): [str(k) for k in lst if str(k) in k_set]
+        for nom, lst in unidades_raw.items()
+    }
+    unidades_out = {nom: arqs for nom, arqs in unidades_out.items() if arqs}
+    if unidades_out:
+        cfg_salida["unidades"] = unidades_out
     puntos_molde = derivar_puntos_molde(
         items, [et for et, *_ in primera_pasada], molde_docs, k_set
     )
     resumen_derivacion = {
         "n_examenes_molde": len(molde_docs),
         "examenes_molde": sorted(molde_docs),
+        "minutos_molde": minutos_molde,
+        "ventana": [ventana[0], ventana[1]],
+        "ventana_origen": ventana_origen,
         "examenes_rotacion": sorted(docs_rotados),
         "avisos_rotacion": avisos_rotacion,
         "n_examenes_vistos": len(orden_ex),
@@ -1101,6 +1301,7 @@ def construir_cfg_desde_etiquetas(
         "niveles": {k: round(v, 4) for k, v in niveles_probs.items()},
         "restricciones": restricciones_out,
         "grupos": grupos_out,
+        "unidades": unidades_out,
         "puntos_molde": puntos_molde,
     }
     return cfg_salida, resumen_derivacion
@@ -1124,7 +1325,7 @@ def calcular_modelo(
     """
     base = (raiz_trabajo or Path("trabajo")) / materia
     cfg_materia = leer_config_materia(base)
-    etiquetas = leer_etiquetas(base / "05_etiquetas.csv", rasgos=cfg_materia["rasgos"])
+    etiquetas = leer_etiquetas(base / "05_etiquetas.csv")
 
     ruta_items = base / "03_items.jsonl"
     items = list(leer_jsonl(ruta_items, Item)) if ruta_items.is_file() else None
@@ -1202,6 +1403,16 @@ def calcular_modelo(
         "parametros_derivados": derivacion,
         "sorteos_independientes": sorteos_indep,
         "sorteos": sorteos_bal,
+        "procedencia": construir_procedencia(
+            base,
+            (
+                "materia.toml",
+                "materia.json",
+                "03_items.jsonl",
+                "04_similitud.json",
+                "05_etiquetas.csv",
+            ),
+        ),
     }
     (base / "07_modelo.json").write_text(
         json.dumps(salida, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"

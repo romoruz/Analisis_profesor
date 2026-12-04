@@ -194,3 +194,107 @@ def test_niveles_faltantes_por_arquetipo_en_banco_y_aviso_cli(
     salida = capsys.readouterr().out
     assert "niveles faltantes" in salida.lower()
     assert "A" in salida and "nueva" in salida
+
+
+def test_verificar_archivo_alternativo_10_verificacion_guia(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+):
+    from analisis_profesor.banco import EjercicioBanco, escribir_banco
+
+    raiz_trabajo = tmp_path / "trabajo"
+    carpeta = raiz_trabajo / "estmat"
+    carpeta.mkdir(parents=True)
+
+    # 08_banco.md y 08_verificacion.json previos no deben sobreescribirse
+    escribir_banco(
+        [EjercicioBanco(id="BANCO-1", arquetipo="A", nivel="nueva", verificacion="assert True")],
+        carpeta / "08_banco.md",
+    )
+    ruta_08_json = carpeta / "08_verificacion.json"
+    contenido_08_previo = json.dumps({"marca": "intacto"}) + "\n"
+    ruta_08_json.write_text(contenido_08_previo, encoding="utf-8")
+
+    # 10_verificacion_guia.md incluye bloques con y sin arquetipo/nivel, más un manual
+    (carpeta / "10_verificacion_guia.md").write_text(
+        "\n".join(
+            [
+                "## EJ-CAP1-1",
+                "arquetipo: A",
+                "enunciado: |",
+                "  Media de Exp(2).",
+                "solucion: |",
+                "  1/2.",
+                "verificacion: |",
+                "  assert abs(1 / 2 - 0.5) < 1e-12",
+                "",
+                "## EJ-CAP1-2",
+                "enunciado: |",
+                "  Integral gaussiana.",
+                "solucion: |",
+                "  1.",
+                "verificacion: |",
+                "  import math",
+                "  assert abs(math.sqrt(math.pi) ** 2 - math.pi) < 1e-12",
+                "",
+                "## EJ-CAP1-DEM",
+                "arquetipo: B",
+                "enunciado: |",
+                "  Demostrar desigualdad.",
+                "solucion: |",
+                "  Prueba.",
+                "verificacion: manual",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.chdir(tmp_path)
+    assert main(["verificar", "estmat", "--archivo", "10_verificacion_guia.md"]) == 0
+    salida = capsys.readouterr().out
+    assert "10_verificacion_guia.json" in salida
+    assert "3/3" in salida
+    assert "niveles faltantes" not in salida.lower()
+    assert ruta_08_json.read_text(encoding="utf-8") == contenido_08_previo
+
+    ruta_10_json = carpeta / "10_verificacion_guia.json"
+    assert ruta_10_json.is_file()
+    res = json.loads(ruta_10_json.read_text(encoding="utf-8"))
+    assert res["total"] == 3
+    assert res["automaticos_ok"] == 2
+    assert res["automaticos_fallidos"] == 0
+    assert res["manuales"] == 1
+    assert res["verificados"] == 3
+    assert res["todos_ok"] is True
+    assert res["niveles_faltantes_por_arquetipo"] == {}
+
+    # Ruta explícita y filtro --id
+    ruta_guia_abs = carpeta / "10_verificacion_guia.md"
+    assert main(["verificar", "estmat", "--archivo", str(ruta_guia_abs), "--id", "EJ-CAP1-1"]) == 0
+    capsys.readouterr()
+
+    # Archivo inexistente devuelve 1
+    assert main(["verificar", "estmat", "--archivo", "no_existe.md"]) == 1
+    err = capsys.readouterr().err
+    assert "no existe" in err.lower()
+
+    # Bloque fallido devuelve código 1 y todos_ok=False
+    (carpeta / "10_verificacion_guia.md").write_text(
+        "\n".join(
+            [
+                "## EJ-MALO",
+                "enunciado: |",
+                "  Falla.",
+                "solucion: |",
+                "  0.",
+                "verificacion: |",
+                "  assert 1 == 2, 'fallo guia'",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    assert main(["verificar", "estmat", "--archivo", "10_verificacion_guia.md"]) == 1
+    res_fallo = json.loads(ruta_10_json.read_text(encoding="utf-8"))
+    assert res_fallo["automaticos_fallidos"] == 1
+    assert res_fallo["todos_ok"] is False

@@ -175,16 +175,16 @@ probar el protocolo.
 Ver `docs/pruebas_chat/ronda2_2026-11-27.md`. Las cifras de los dos chats se reproducen con
 `main`. Tareas que salen:
 
-- [ ] 2.9 **Arquetipos estables por materia.** Si existe `materias/<id>/materia.toml` aprobado
+- [x] 2.9 **Arquetipos estables por materia.** Si existe `materias/<id>/materia.toml` aprobado
       (o el usuario sube uno), el protocolo lo usa en vez de inventar arquetipos nuevos. Así las
       probabilidades son comparables entre corridas y chats. Agregar `materias/sd2/materia.toml`
       con los 10 arquetipos de legacy.
       *Acepta:* dos corridas con el mismo `materia.toml` dan las mismas claves K.
-- [ ] 2.10 **Procedencia de las salidas.** Cada JSON (`04`, `06`, `07`, `simulacros`) guarda el
+- [x] 2.10 **Procedencia de las salidas.** Cada JSON (`04`, `06`, `07`, `simulacros`) guarda el
       sha256 de sus entradas; `validar-guia` marca como desfasada cualquier salida cuyas entradas
       cambiaron después.
       *Acepta:* editar `05_etiquetas.csv` después de `dificultad` hace fallar `validar-guia`.
-- [ ] 2.11 **Ventana de minutos con holgura.** Cuando la ventana se deduce de los moldes, usar
+- [x] 2.11 **Ventana de minutos con holgura.** Cuando la ventana se deduce de los moldes, usar
       [0.8·mín, 1.15·máx] de sus minutos estimados, y reportar en `07_modelo.json` la tasa de
       aceptación. Si es < 5 %, dar un aviso.
       *Acepta:* con moldes de 90 y 90 minutos, la tasa de aceptación es > 20 % sin editar a mano.
@@ -207,7 +207,7 @@ Datos de aceptación:
       *Acepta:* con `materias/estmat/materia.toml`, el 100 % de los exámenes simulados trae T y al
       menos una de H-K; los 5 simulacros también. SD-II sin `[restricciones]` reproduce legacy
       exacto.
-- [ ] G.1b **Máximo por grupo** (`restricciones.a_lo_mas = { contraste = 2 }`). Con estmat
+- [x] G.1b **Máximo por grupo** (`restricciones.a_lo_mas = { contraste = 2 }`). Con estmat
       real, G.1 ya garantiza la teoría y al menos una de contraste, pero el sorteo 4 salió con 3
       de contraste (J, I, H) cuando el profe anunció 1 o 2.
       *Acepta:* con `a_lo_mas = { contraste = 2 }` en `materias/estmat/materia.toml`, el 100 % de
@@ -222,11 +222,11 @@ Datos de aceptación:
       *Acepta:* SD-II queda en 4 × 2.5; estmat queda con T = 20 y total 100.
 
 **Lote G2: rigor por área** (`config.py`, `verificadores.py`, `banco.py`)
-- [ ] G.6 Perfiles del Anexo A: `perfil` agrega sus rasgos extra a la rúbrica base, y
+- [x] G.6 Perfiles del Anexo A: `perfil` agrega sus rasgos extra a la rúbrica base, y
       `plantilla-etiquetas` incluye sus columnas.
       *Acepta:* `probabilidad_estadistica` agrega `soporte`, `distribucion` y `asintotico`; un
       `[rasgos]` explícito anula el perfil; SD-II no cambia.
-- [ ] G.7 `src/analisis_profesor/verificadores.py`, con solo numpy y scipy (sympy opcional), para
+- [x] G.7 `src/analisis_profesor/verificadores.py`, con solo numpy y scipy (sympy opcional), para
       usar dentro de los bloques `verificacion`:
       - `integra_a_uno(f, a, b)` y `momento(f, k, a, b)`;
       - `emv_numerico(loglik, x0)`;
@@ -238,10 +238,10 @@ Datos de aceptación:
       *Acepta:* contra valores cerrados (Exp, Normal, Gamma, Beta, un LP de libro). La cobertura
       de `prob_mc` está entre 85 % y 95 % en 200 réplicas. Se puede importar desde un bloque
       ejecutado por `ap.py verificar`.
-- [ ] G.8 `ap.py verificar <id> --archivo 10_verificacion_guia.md`, para la guía completa (§11).
+- [x] G.8 `ap.py verificar <id> --archivo 10_verificacion_guia.md`, para la guía completa (§11).
 
 **Lote G3: ficha técnica y plan de estudio** (`plan.py`, `ficha.py`, `validacion_guia.py`)
-- [ ] G.4 `ap.py plan <id>` → `11_plan.json`.
+- [x] G.4 `ap.py plan <id>` → `11_plan.json`.
       - Horas por arquetipo: `[horas_estudio]` en `materia.toml`; por defecto
         1 + dificultad_media/2.
       - Orden voraz por puntos esperados por hora.
@@ -250,21 +250,21 @@ Datos de aceptación:
 
       *Acepta:* un caso de 3 arquetipos calculado a mano en el test; el % acumulado es monótono
       y llega a 100 %.
-- [ ] G.5 `ap.py ficha <id>` → `entregables/FICHA_TECNICA.md` con el formato de
+- [x] G.5 `ap.py ficha <id>` → `entregables/FICHA_TECNICA.md` con el formato de
       `plantillas/FICHA_TECNICA.md` (secciones 1-7). Ejercicios prioritarios: fuentes de examen →
       casi copias → adaptaciones → resto.
       *Acepta:* se genera para SD-II, `mini` y estmat; un test confirma que cada número de la
       ficha está en algún JSON de entrada.
-- [ ] G.9 `validar-guia --completa`: revisa los `.tex` de la guía completa.
+- [x] G.9 `validar-guia --completa`: revisa los `.tex` de la guía completa.
       - Cada `\begin{enelexamen}{p}{ids}` tiene la p de la ficha (±0.011) e ids que existen.
       - Cada `ejemplo` con id de examen cita un id existente.
       - El número de `\verificado` es ≤ los bloques OK de `10_verificacion_guia.md`.
 
 **Lote G4: estabilidad entre corridas** (antes 2.9-2.11)
-- [ ] 2.9 `materias/sd2/materia.toml` con los 10 arquetipos de legacy (estmat ya está hecho).
-- [ ] 2.10 Procedencia (sha256 de entradas) y salidas desfasadas en `validar-guia`.
-- [ ] 2.11 Ventana de minutos con holgura y tasa de aceptación.
-- [ ] G.10 Final acumulativo: con `parcial = "final"` y moldes de varios parciales, cada parcial
+- [x] 2.9 `materias/sd2/materia.toml` con los 10 arquetipos de legacy (estmat ya está hecho).
+- [x] 2.10 Procedencia (sha256 de entradas) y salidas desfasadas en `validar-guia`.
+- [x] 2.11 Ventana de minutos con holgura y tasa de aceptación.
+- [x] G.10 Final acumulativo: con `parcial = "final"` y moldes de varios parciales, cada parcial
       pesa por igual en el molde y no por su número de exámenes. Se documenta en METODOLOGIA §5.
 
 **Cierre de la fase G**
@@ -279,7 +279,7 @@ coinciden por unidad en suficiencia, estimación puntual y contraste (diferencia
 preguntas), pero no en la p por arquetipo, ni en intervalos (0.49) ni en teoría y CICR (alrededor
 de 0.2).
 
-- [ ] H.1 **Unidades del temario:** `[unidades]` en `materia.toml` (arquetipo → unidad) y
+- [x] H.1 **Unidades del temario:** `[unidades]` en `materia.toml` (arquetipo → unidad) y
       `esperadas_por_unidad` en `07_modelo.json` (media e intervalo 90 %), que la ficha muestra
       antes que la tabla por arquetipo.
       *Acepta:* con los `07_modelo.json` de Claude y Gemini de estmat, la tabla coincide con la
@@ -293,14 +293,14 @@ de 0.2).
 
       *Acepta:* sobre las dos corridas de estmat, reporta las 6 unidades con su diferencia, y el
       α de fuentes se calcula sobre los 32 ids de examen.
-- [ ] H.3 **`ap.py verificar-enunciados <id>`:** extrae de `SIMULACROS.md` (y de la guía) los
+- [x] H.3 **`ap.py verificar-enunciados <id>`:** extrae de `SIMULACROS.md` (y de la guía) los
       cuantiles t, χ², F y z, Φ(x), probabilidades binomiales y de Poisson, y límites de
       Clopper-Pearson y de Poisson exactos; los recalcula con scipy y reporta diferencias
       > 5·10⁻⁴.
       *Acepta:* un fixture con el enunciado de Clopper-Pearson (n = 25, s = 10, límites 0.2105 y
       0.6138) se marca como incorrecto (exactos: 0.2113 y 0.6133); los 28 cuantiles correctos de
       Gemini pasan.
-- [ ] H.4 **`ap.py evaluar <materia> <examen>`:** puntúa una predicción congelada de
+- [x] H.4 **`ap.py evaluar <materia> <examen>`:** puntúa una predicción congelada de
       `predicciones/` contra el examen real etiquetado:
       - Brier por arquetipo y por unidad;
       - error absoluto en preguntas por unidad;
