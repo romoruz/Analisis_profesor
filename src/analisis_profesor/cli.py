@@ -496,11 +496,13 @@ def main(argv: list[str] | None = None) -> int:
         bf = res["baselines"]["solo_frecuencia"]
         af = res["afirmaciones"]
         print(
-            f"Evaluación ({a.materia}, {res['examen']}, n={res['n_preguntas_examen']}): "
+            f"Evaluación ({a.materia}, {res['examen']}, exploratorio n={res['n_preguntas_examen']} "
+            f"pregs, {mm['n_arquetipos']} arqs): "
             f"Brier_arq={mm['brier_arquetipos']:.4f} "
             f"(unif={bu['brier_arquetipos']:.4f}, frec={bf['brier_arquetipos']:.4f}), "
             f"Brier_unid={mm['brier_unidades']:.4f}, MAE_unid={mm['mae_preguntas_unidad']:.3f}, "
-            f"afirmaciones={af['cumplidas']}/{af['total']}"
+            f"afirmaciones={af['cumplidas']}/{af['total']} "
+            f"(indet={af['indeterminadas']})"
         )
         return 0
     fase, _ = PENDIENTES[a.cmd]

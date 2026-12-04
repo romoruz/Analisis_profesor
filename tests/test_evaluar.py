@@ -131,8 +131,13 @@ def test_evaluar_estmat_prediccion_congelada_multicorrida(tmp_path: Path):
         ruta_prediccion=RAIZ / "predicciones" / "estmat" / "final_2026-12-01.json",
     )
     assert set(res["corridas"]) == {"claude", "gemini"}
-    assert "claude" in res["corridas"]
-    assert res["metricas_modelo"]["mae_preguntas_unidad"] >= 0.0
+    assert "baselines" in res["corridas"]["gemini"]
+    mm = res["metricas_modelo"]
+    assert mm["mae_preguntas_unidad"] >= 0.0
+    assert mm["brier_unidades_rango"][0] <= mm["brier_unidades_rango"][1]
+    c_cl = res["corridas"]["claude"]
+    lo_a, hi_a = c_cl["brier_arquetipos_rango"]
+    assert lo_a <= c_cl["brier_arquetipos"] <= hi_a
     assert set(res["metricas_modelo"]["error_preguntas_por_unidad"]) == {
         "teoria",
         "muestreo_suficiencia",
@@ -142,3 +147,4 @@ def test_evaluar_estmat_prediccion_congelada_multicorrida(tmp_path: Path):
         "contraste",
     }
     assert res["afirmaciones"]["cumplidas"] >= 3
+    assert res["comparacion_baselines"]["mejora_brier_unid_vs_uniforme"] is not None

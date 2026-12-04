@@ -7,6 +7,7 @@ verificación de afirmaciones y comparación contra las líneas base uniforme y 
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -16,6 +17,13 @@ from analisis_profesor.config import leer_config_materia
 from analisis_profesor.esquemas import Item, leer_jsonl
 from analisis_profesor.etiquetas import leer_etiquetas
 from analisis_profesor.procedencia import construir_procedencia
+
+
+def _extraer_fecha(doc_id: str, extra: str = "") -> str:
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", extra.strip()):
+        return extra.strip()
+    m = re.search(r"(20\d{2}-\d{2}-\d{2})", doc_id)
+    return m.group(1) if m else ""
 
 
 def _resolver_ruta_prediccion(
@@ -46,7 +54,7 @@ def _cargar_examen_real(
     base: Path,
     cfg: Mapping[str, Any],
 ) -> tuple[str, list[dict[str, Any]], Counter[str], dict[str, Any]]:
-    """Carga preguntas etiquetadas del examen real y conteos históricos para 'solo frecuencia'."""
+    """Carga preguntas etiquetadas del examen real y conteos previos para 'solo frecuencia'."""
     ruta_ex = Path(examen)
     arqs_a_unidad: dict[str, str] = {}
     for nom_u, arqs_u in (cfg.get("unidades") or {}).items():
@@ -59,15 +67,15 @@ def _cargar_examen_real(
         {it.id: it for it in leer_jsonl(ruta_items, Item)} if ruta_items.is_file() else {}
     )
 
-    frec_material: Counter[str] = Counter()
-    frec_otros: Counter[str] = Counter()
     ex_id = examen
+    fecha_ex = ""
     preguntas: list[dict[str, Any]] = []
     meta_extra: dict[str, Any] = {}
 
     if ruta_ex.is_file():
         raw = json.loads(ruta_ex.read_text(encoding="utf-8"))
         ex_id = str(raw.get("examen") or ruta_ex.stem)
+        fecha_ex = _extraer_fecha(ex_id, str(raw.get("fecha", "")))
         meta_extra = raw
         for idx, q in enumerate(raw.get("preguntas") or [], start=1):
             arq = str(q.get("arquetipo", ""))
@@ -86,6 +94,7 @@ def _cargar_examen_real(
             raise FileNotFoundError(
                 f"No existe el archivo {examen!r} ni {ruta_etiq} para leer el examen etiquetado."
             )
+        fecha_ex = _extraer_fecha(ex_id)
         etiquetas = leer_etiquetas(ruta_etiq)
         vistos: set[str] = set()
         for et in etiquetas:
@@ -94,10 +103,9 @@ def _cargar_examen_real(
             vistos.add(et.item_id)
             it = items_por_id.get(et.item_id)
             doc_id = it.documento_id if it is not None else et.item_id.partition(":")[0]
-            tipo_doc = it.tipo_doc if it is not None else (
-                "tarea" if doc_id.startswith("T") else "examen"
-            )
             if doc_id == ex_id:
+                if not fecha_ex and it is not None and it.fecha:
+                    fecha_ex = it.fecha
                 preguntas.append(
                     {
                         "id": et.item_id,
@@ -107,13 +115,10 @@ def _cargar_examen_real(
                         "dificultad": None,
                     }
                 )
-            elif et.arquetipo not in ("", "-"):
-                if tipo_doc in ("tarea", "clase", "notas"):
-                    frec_material[et.arquetipo] += 1
-                else:
-                    frec_otros[et.arquetipo] += 1
 
-    if ruta_ex.is_file() and ruta_etiq.is_file():
+    frec_material: Counter[str] = Counter()
+    frec_otros: Counter[str] = Counter()
+    if ruta_etiq.is_file():
         etiquetas = leer_etiquetas(ruta_etiq)
         vistos_f: set[str] = set()
         for et in etiquetas:
@@ -122,11 +127,17 @@ def _cargar_examen_real(
             vistos_f.add(et.item_id)
             it = items_por_id.get(et.item_id)
             doc_id = it.documento_id if it is not None else et.item_id.partition(":")[0]
-            if doc_id == ex_id:
+            if doc_id == ex_id or et.item_id.startswith(f"{ex_id}:"):
                 continue
-            if it is not None and it.tipo_doc in ("tarea", "clase", "notas"):
+            tipo_doc = it.tipo_doc if it is not None else (
+                "tarea" if doc_id.startswith("T") else "examen"
+            )
+            fecha_item = it.fecha if (it is not None and it.fecha) else _extraer_fecha(doc_id)
+            if tipo_doc in ("tarea", "clase", "notas"):
                 frec_material[et.arquetipo] += 1
             else:
+                if fecha_ex and fecha_item and fecha_item > fecha_ex:
+                    continue
                 frec_otros[et.arquetipo] += 1
 
     if not preguntas:
@@ -150,18 +161,16 @@ def _evaluar_una_prediccion(
     *,
     p_grupos_pred: Mapping[str, Mapping[str, Any]] | None = None,
     esp_unidades_override: Mapping[str, float] | None = None,
-    usar_unidad_directa: bool = False,
 ) -> dict[str, Any]:
     """Calcula Brier por arquetipo, Brier por unidad y error absoluto por unidad (Brier 1950)."""
     k_lista = sorted(p_base)
     obs_arqs = Counter(str(q["arquetipo"]) for q in preguntas if q.get("arquetipo"))
-    if k_lista:
-        brier_arq = sum(
-            (float(p_base[k]) - (1.0 if obs_arqs.get(k, 0) >= 1 else 0.0)) ** 2
-            for k in k_lista
-        ) / len(k_lista)
-    else:
-        brier_arq = 0.0
+    briers_a = [
+        (float(p_base[k]) - (1.0 if obs_arqs.get(k, 0) >= 1 else 0.0)) ** 2
+        for k in k_lista
+    ]
+    brier_arq = (sum(briers_a) / len(briers_a)) if briers_a else 0.0
+    rango_arq = [round(min(briers_a), 6), round(max(briers_a), 6)] if briers_a else [0.0, 0.0]
 
     err_unidades: dict[str, dict[str, Any]] = {}
     briers_u: list[float] = []
@@ -173,14 +182,11 @@ def _evaluar_una_prediccion(
         else:
             esp_n = sum(float(p_base.get(k, 0.0)) for k in arqs_list)
 
-        if usar_unidad_directa:
-            obs_n = sum(1 for q in preguntas if q.get("unidad") == nom_u)
-        else:
-            obs_n = sum(
-                1
-                for q in preguntas
-                if q.get("arquetipo") in arqs_list or q.get("unidad") == nom_u
-            )
+        obs_n = sum(
+            1
+            for q in preguntas
+            if (q.get("unidad") == nom_u if q.get("unidad") else q.get("arquetipo") in arqs_list)
+        )
 
         if p_grupos_pred and nom_u in p_grupos_pred and "p_base" in p_grupos_pred[nom_u]:
             p_u = float(p_grupos_pred[nom_u]["p_base"])
@@ -200,12 +206,15 @@ def _evaluar_una_prediccion(
         }
 
     brier_u_media = (sum(briers_u) / len(briers_u)) if briers_u else 0.0
+    rango_u = [round(min(briers_u), 6), round(max(briers_u), 6)] if briers_u else [0.0, 0.0]
     mae_u = (sum(aes_u) / len(aes_u)) if aes_u else 0.0
     return {
         "n_arquetipos": len(k_lista),
         "n_unidades": len(err_unidades),
         "brier_arquetipos": round(brier_arq, 6),
+        "brier_arquetipos_rango": rango_arq,
         "brier_unidades": round(brier_u_media, 6),
+        "brier_unidades_rango": rango_u,
         "mae_preguntas_unidad": round(mae_u, 4),
         "error_absoluto_total_unidades": round(sum(aes_u), 4),
         "error_preguntas_por_unidad": err_unidades,
@@ -218,6 +227,12 @@ def _evaluar_afirmaciones(
     unidades: Mapping[str, Sequence[str]],
     meta_extra: Mapping[str, Any],
 ) -> dict[str, Any]:
+    """Verifica afirmaciones estructuradas y enunciados de `predicciones/` (H.4).
+
+    Para cadenas libres en español (p. ej. `final_2026-12-01.json`) se evalúan las frases
+    verificables sobre unidades/reciclaje y se marcan las demás como `None` (revisión humana)
+    o se leen de `afirmaciones_cumplidas` en el JSON del examen.
+    """
     overrides = meta_extra.get("afirmaciones_cumplidas") or {}
     arqs_obs = {str(q.get("arquetipo", "")) for q in preguntas}
     unids_obs = {str(q.get("unidad", "")) for q in preguntas if q.get("unidad")}
@@ -275,6 +290,28 @@ def _evaluar_afirmaciones(
     }
 
 
+def _baselines_para_esquema(
+    k_ref: Sequence[str],
+    u_ref: Mapping[str, Sequence[str]],
+    preguntas: Sequence[Mapping[str, Any]],
+    frec_previa: Mapping[str, int],
+    n_preg: int,
+) -> tuple[dict[str, Any], dict[str, Any], bool]:
+    m_k = max(1, len(k_ref))
+    p_unif = {k: min(1.0, n_preg / m_k) for k in k_ref}
+    base_unif = _evaluar_una_prediccion(p_unif, u_ref, preguntas)
+
+    total_frec = sum(frec_previa.get(k, 0) for k in k_ref)
+    if total_frec > 0:
+        p_frec = {k: min(1.0, n_preg * frec_previa.get(k, 0) / total_frec) for k in k_ref}
+        sin_frec = False
+    else:
+        p_frec = dict(p_unif)
+        sin_frec = True
+    base_frec = _evaluar_una_prediccion(p_frec, u_ref, preguntas)
+    return base_unif, base_frec, sin_frec
+
+
 def evaluar_prediccion(
     materia: str,
     examen: str,
@@ -286,7 +323,8 @@ def evaluar_prediccion(
     """Puntúa una predicción congelada contra el examen real etiquetado (H.4).
 
     Fuente: `docs/ROADMAP.md` §H.4 y `docs/METODOLOGIA_ESTADISTICA.md` §5 (Brier 1950; líneas
-    base uniforme y frecuencia empírica en material previo).
+    base uniforme y frecuencia empírica en material previo). Con `n = 1` examen real, toda
+    evaluación puntual se etiqueta `exploratorio = True` y se acompaña del rango [mín, máx].
     """
     base = (raiz_trabajo or Path("trabajo")) / materia
     cfg = leer_config_materia(base) if base.is_dir() else {"arquetipos": {}, "unidades": {}}
@@ -296,21 +334,28 @@ def evaluar_prediccion(
     ex_id, preguntas, frec_previa, meta_extra = _cargar_examen_real(examen, base, cfg)
     n_preg = len(preguntas)
     unidades_cfg: dict[str, list[str]] = cfg.get("unidades") or {}
-    avisos: list[str] = []
+    avisos: list[str] = ["Evaluación sobre n=1 examen real (exploratorio)."]
+    sin_frec = False
 
     corridas_raw = pred.get("corridas")
     corridas_res: dict[str, dict[str, Any]] = {}
     if isinstance(corridas_raw, Mapping) and corridas_raw:
         mapa_u = pred.get("mapa_unidades") or {}
+        unifs_c: list[dict[str, Any]] = []
+        frecs_c: list[dict[str, Any]] = []
         for nom_c, info_c in corridas_raw.items():
             p_c = {str(k): float(v) for k, v in (info_c.get("p_base") or {}).items()}
             u_c = mapa_u.get(nom_c) or unidades_cfg
-            corridas_res[str(nom_c)] = _evaluar_una_prediccion(
-                p_c,
-                u_c,
-                preguntas,
-                usar_unidad_directa=bool(nom_c in mapa_u),
+            m_c = _evaluar_una_prediccion(p_c, u_c, preguntas)
+            bu_c, bf_c, sf_c = _baselines_para_esquema(
+                sorted(p_c), u_c, preguntas, frec_previa, n_preg
             )
+            sin_frec = sin_frec or sf_c
+            m_c["baselines"] = {"uniforme": bu_c, "solo_frecuencia": bf_c}
+            corridas_res[str(nom_c)] = m_c
+            unifs_c.append(bu_c)
+            frecs_c.append(bf_c)
+
         esp_u_media = {
             str(u): float(v["media"])
             for u, v in (pred.get("preguntas_esperadas_por_unidad") or {}).items()
@@ -322,12 +367,9 @@ def evaluar_prediccion(
             for k, v in (next(iter(corridas_raw.values())).get("p_base") or {}).items()
         }
         cons = _evaluar_una_prediccion(
-            p_ref,
-            u_ref,
-            preguntas,
-            esp_unidades_override=esp_u_media or None,
-            usar_unidad_directa=bool(esp_u_media),
+            p_ref, u_ref, preguntas, esp_unidades_override=esp_u_media or None
         )
+        cons["n_corridas"] = len(corridas_res)
         cons["brier_arquetipos"] = round(
             sum(c["brier_arquetipos"] for c in corridas_res.values()) / len(corridas_res), 6
         )
@@ -335,7 +377,28 @@ def evaluar_prediccion(
             sum(c["brier_unidades"] for c in corridas_res.values()) / len(corridas_res), 6
         )
         metricas_modelo = cons
-        k_referencia = sorted(cfg["arquetipos"] or p_ref)
+        base_unif = {
+            "brier_arquetipos": round(
+                sum(b["brier_arquetipos"] for b in unifs_c) / len(unifs_c), 6
+            ),
+            "brier_unidades": round(
+                sum(b["brier_unidades"] for b in unifs_c) / len(unifs_c), 6
+            ),
+            "mae_preguntas_unidad": round(
+                sum(b["mae_preguntas_unidad"] for b in unifs_c) / len(unifs_c), 4
+            ),
+        }
+        base_frec = {
+            "brier_arquetipos": round(
+                sum(b["brier_arquetipos"] for b in frecs_c) / len(frecs_c), 6
+            ),
+            "brier_unidades": round(
+                sum(b["brier_unidades"] for b in frecs_c) / len(frecs_c), 6
+            ),
+            "mae_preguntas_unidad": round(
+                sum(b["mae_preguntas_unidad"] for b in frecs_c) / len(frecs_c), 4
+            ),
+        }
     else:
         p_base = {str(k): float(v) for k, v in (pred.get("p_base") or {}).items()}
         if not p_base:
@@ -347,20 +410,16 @@ def evaluar_prediccion(
             p_grupos_pred=pred.get("p_grupos") or {},
         )
         k_referencia = sorted(set(p_base) | set(cfg.get("arquetipos") or {}))
+        base_unif, base_frec, sin_frec = _baselines_para_esquema(
+            k_referencia, unidades_cfg, preguntas, frec_previa, n_preg
+        )
 
-    m_k = max(1, len(k_referencia))
-    p_unif = {k: min(1.0, n_preg / m_k) for k in k_referencia}
-    base_unif = _evaluar_una_prediccion(p_unif, unidades_cfg, preguntas)
-
-    total_frec = sum(frec_previa.get(k, 0) for k in k_referencia)
-    if total_frec > 0:
-        p_frec = {k: min(1.0, n_preg * frec_previa.get(k, 0) / total_frec) for k in k_referencia}
-    else:
-        p_frec = dict(p_unif)
+    if sin_frec:
         avisos.append(
             "Sin conteos históricos en 05_etiquetas.csv; 'solo frecuencia' iguala uniforme."
         )
-    base_frec = _evaluar_una_prediccion(p_frec, unidades_cfg, preguntas)
+    if metricas_modelo["n_unidades"] == 0:
+        avisos.append("Sin [unidades] configuradas; Brier y error por unidad quedan en 0.0.")
 
     comparacion = {
         "mejora_brier_arq_vs_uniforme": round(
@@ -389,7 +448,7 @@ def evaluar_prediccion(
         "materia": materia,
         "examen": ex_id,
         "n_preguntas_examen": n_preg,
-        "exploratorio": n_preg < 10,
+        "exploratorio": True,
         "prediccion": str(ruta_pred),
         "avisos": avisos,
         "metricas_modelo": metricas_modelo,
