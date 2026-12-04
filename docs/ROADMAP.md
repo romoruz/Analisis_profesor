@@ -300,7 +300,7 @@ de 0.2).
       *Acepta:* un fixture con el enunciado de Clopper-Pearson (n = 25, s = 10, límites 0.2105 y
       0.6138) se marca como incorrecto (exactos: 0.2113 y 0.6133); los 28 cuantiles correctos de
       Gemini pasan.
-- [ ] H.4 **`ap.py evaluar <materia> <examen>`:** puntúa una predicción congelada de
+- [x] H.4 **`ap.py evaluar <materia> <examen>`:** puntúa una predicción congelada de
       `predicciones/` contra el examen real etiquetado:
       - Brier por arquetipo y por unidad;
       - error absoluto en preguntas por unidad;

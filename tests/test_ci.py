@@ -17,6 +17,7 @@ ARCHIVOS_SOLO_STDLIB = frozenset(
         "config.py",
         "esquemas.py",
         "etiquetas.py",
+        "evaluar.py",
         "ficha.py",
         "plan.py",
         "procedencia.py",

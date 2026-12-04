@@ -17,7 +17,6 @@ from analisis_profesor import __version__
 
 PENDIENTES: dict[str, tuple[str, str]] = {
     "consenso": ("Fase H (H.2)", "compara corridas de distintas IAs por unidad"),
-    "evaluar": ("Fase H (H.4)", "puntúa una predicción congelada contra el examen real"),
 }
 
 LIBRERIAS = {  # nombre de import: para qué sirve
@@ -124,6 +123,15 @@ def main(argv: list[str] | None = None) -> int:
     s_vene.add_argument("--archivo", default=None, help="ruta alternativa al archivo a revisar")
     s_vene.add_argument(
         "--tolerancia", type=float, default=5e-4, help="tolerancia máxima frente a scipy"
+    )
+    s_eval = sub.add_parser(
+        "evaluar",
+        help="puntúa una predicción congelada contra el examen real etiquetado (H.4)",
+    )
+    s_eval.add_argument("materia", help="id de la materia en trabajo/<id>/")
+    s_eval.add_argument("examen", help="id de examen en 05_etiquetas.csv o ruta a JSON etiquetado")
+    s_eval.add_argument(
+        "--prediccion", default=None, help="ruta alternativa al JSON de predicción congelada"
     )
     for nombre, (_fase, ayuda) in PENDIENTES.items():
         s = sub.add_parser(nombre, help=ayuda)
@@ -471,6 +479,32 @@ def main(argv: list[str] | None = None) -> int:
         for err in res["errores"]:
             print(f"  Error: {err}")
         return 0 if res["valido"] else 1
+    if a.cmd == "evaluar":
+        from analisis_profesor.evaluar import evaluar_prediccion
+
+        try:
+            res = evaluar_prediccion(
+                a.materia,
+                a.examen,
+                ruta_prediccion=Path(a.prediccion) if a.prediccion else None,
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        mm = res["metricas_modelo"]
+        bu = res["baselines"]["uniforme"]
+        bf = res["baselines"]["solo_frecuencia"]
+        af = res["afirmaciones"]
+        print(
+            f"Evaluación ({a.materia}, {res['examen']}, exploratorio n={res['n_preguntas_examen']} "
+            f"pregs, {mm['n_arquetipos']} arqs): "
+            f"Brier_arq={mm['brier_arquetipos']:.4f} "
+            f"(unif={bu['brier_arquetipos']:.4f}, frec={bf['brier_arquetipos']:.4f}), "
+            f"Brier_unid={mm['brier_unidades']:.4f}, MAE_unid={mm['mae_preguntas_unidad']:.3f}, "
+            f"afirmaciones={af['cumplidas']}/{af['total']} "
+            f"(indet={af['indeterminadas']})"
+        )
+        return 0
     fase, _ = PENDIENTES[a.cmd]
     print(f"PENDIENTE: `{a.cmd}` se implementa en la {fase} (docs/ROADMAP.md). "
           "Mientras tanto, haz este paso a mano según el Anexo C de PROTOCOLO.md.")
