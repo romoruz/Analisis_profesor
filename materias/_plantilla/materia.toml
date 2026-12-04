@@ -42,6 +42,10 @@ puntos_por_pregunta = []
 # Rúbrica propia: nombre = [peso, base, máximo]. Si se omite, base del Anexo A + extras del perfil.
 [rasgos]
 
+# Horas de estudio por arquetipo (opcional; por defecto 1 + dificultad_media/2).
+# [horas_estudio]
+# A = 2.5
+
 [modelo]                         # hiperparámetros; casi nunca hay que tocarlos
 semilla = 2026
 beta = 6

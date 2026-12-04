@@ -17,7 +17,6 @@ from analisis_profesor import __version__
 
 PENDIENTES: dict[str, tuple[str, str]] = {
     "ficha": ("Fase G (G.5)", "-> entregables/FICHA_TECNICA.md desde los JSON"),
-    "plan": ("Fase G (G.4)", "-> 11_plan.json: plan de cobertura de estudio"),
     "verificar-enunciados": ("Fase H (H.3)", "recalcula cuantiles y probabilidades de enunciados"),
     "consenso": ("Fase H (H.2)", "compara corridas de distintas IAs por unidad"),
     "evaluar": ("Fase H (H.4)", "puntúa una predicción congelada contra el examen real"),
@@ -105,6 +104,8 @@ def main(argv: list[str] | None = None) -> int:
     s_val.add_argument(
         "--tolerancia", type=float, default=0.011, help="tolerancia numérica contra 07_modelo.json"
     )
+    s_plan = sub.add_parser("plan", help="07_modelo.json + 06_dificultad.json -> 11_plan.json")
+    s_plan.add_argument("materia", help="id de la materia en trabajo/<id>/")
     for nombre, (_fase, ayuda) in PENDIENTES.items():
         s = sub.add_parser(nombre, help=ayuda)
         s.add_argument("args", nargs="*")
@@ -372,6 +373,27 @@ def main(argv: list[str] | None = None) -> int:
         for err in res["errores"]:
             print(f"  Error: {err}")
         return 0 if res["valida"] else 1
+    if a.cmd == "plan":
+        ruta_mod = Path("trabajo") / a.materia / "07_modelo.json"
+        if not ruta_mod.is_file():
+            print(f"Error: no existe {ruta_mod}", file=sys.stderr)
+            return 1
+        from analisis_profesor.plan import calcular_plan
+
+        res = calcular_plan(a.materia)
+        print(
+            f"Plan de estudio guardado en trabajo/{a.materia}/11_plan.json "
+            f"(R={res['n_simulaciones']}, horas={res['horas_totales']:.1f}, "
+            f"puntos_esp={res['total_puntos_esperados']:.1f}):"
+        )
+        for f_row in res["filas"]:
+            print(
+                f"  {f_row['orden']}. {f_row['arquetipo']}: {f_row['horas']:.1f}h "
+                f"(acum={f_row['horas_acumuladas']:.1f}h), "
+                f"{f_row['pct_puntos_acumulado']:.1f}% pts, "
+                f"P(>=50%)={f_row['p_al_menos_50_pct']:.1%}"
+            )
+        return 0
     fase, _ = PENDIENTES[a.cmd]
     print(f"PENDIENTE: `{a.cmd}` se implementa en la {fase} (docs/ROADMAP.md). "
           "Mientras tanto, haz este paso a mano según el Anexo C de PROTOCOLO.md.")
