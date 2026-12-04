@@ -16,7 +16,6 @@ from pathlib import Path
 from analisis_profesor import __version__
 
 PENDIENTES: dict[str, tuple[str, str]] = {
-    "ficha": ("Fase G (G.5)", "-> entregables/FICHA_TECNICA.md desde los JSON"),
     "verificar-enunciados": ("Fase H (H.3)", "recalcula cuantiles y probabilidades de enunciados"),
     "consenso": ("Fase H (H.2)", "compara corridas de distintas IAs por unidad"),
     "evaluar": ("Fase H (H.4)", "puntúa una predicción congelada contra el examen real"),
@@ -106,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     s_plan = sub.add_parser("plan", help="07_modelo.json + 06_dificultad.json -> 11_plan.json")
     s_plan.add_argument("materia", help="id de la materia en trabajo/<id>/")
+    s_ficha = sub.add_parser("ficha", help="JSONs -> entregables/FICHA_TECNICA.md")
+    s_ficha.add_argument("materia", help="id de la materia en trabajo/<id>/")
     for nombre, (_fase, ayuda) in PENDIENTES.items():
         s = sub.add_parser(nombre, help=ayuda)
         s.add_argument("args", nargs="*")
@@ -393,6 +394,17 @@ def main(argv: list[str] | None = None) -> int:
                 f"{f_row['pct_puntos_acumulado']:.1f}% pts, "
                 f"P(>=50%)={f_row['p_al_menos_50_pct']:.1%}"
             )
+        return 0
+    if a.cmd == "ficha":
+        base = Path("trabajo") / a.materia
+        for req in (base / "07_modelo.json", base / "06_dificultad.json"):
+            if not req.is_file():
+                print(f"Error: no existe {req}", file=sys.stderr)
+                return 1
+        from analisis_profesor.ficha import generar_ficha_tecnica
+
+        destino = generar_ficha_tecnica(a.materia)
+        print(f"Ficha técnica escrita en {destino}.")
         return 0
     fase, _ = PENDIENTES[a.cmd]
     print(f"PENDIENTE: `{a.cmd}` se implementa en la {fase} (docs/ROADMAP.md). "

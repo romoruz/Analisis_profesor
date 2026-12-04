@@ -431,6 +431,40 @@ def robustez(
     }
 
 
+def _desempeno_por_arquetipo(
+    registros: Sequence[_RegistroDificultad],
+    *,
+    puntos_max_defecto: float = 2.5,
+) -> list[dict]:
+    """Resume puntos perdidos por arquetipo cuando hay ítems con calificación."""
+    acum: dict[str, list[float]] = {}
+    conteo: dict[str, int] = {}
+    for r in registros:
+        if r.puntos is None or r.arquetipo in ("", "-"):
+            continue
+        pmax = r.puntos_max if r.puntos_max and r.puntos_max > 0 else puntos_max_defecto
+        perdido = max(0.0, float(pmax) - float(r.puntos))
+        par = acum.setdefault(r.arquetipo, [0.0, 0.0])
+        par[0] += perdido
+        par[1] += float(pmax)
+        conteo[r.arquetipo] = conteo.get(r.arquetipo, 0) + 1
+
+    salida: list[dict] = []
+    for k, (perd, tot) in acum.items():
+        pct = round(100.0 * perd / tot, 1) if tot > 0 else 0.0
+        salida.append(
+            {
+                "arquetipo": k,
+                "n": conteo[k],
+                "puntos_perdidos": round(perd, 2),
+                "de": round(tot, 2),
+                "pct_perdido": pct,
+            }
+        )
+    salida.sort(key=lambda d: (-d["pct_perdido"], -d["puntos_perdidos"], d["arquetipo"]))
+    return salida
+
+
 def contra_calificaciones(
     registros: Sequence[_RegistroDificultad],
     rasgos_cfg: Mapping[str, tuple[float, int, int]],
@@ -474,6 +508,9 @@ def contra_calificaciones(
         "n_remuestras": res["n_remuestras"],
         "exploratorio": res["exploratorio"],
         "conclusion": conclusion_comparacion(ic_bca_rep, p_perm_rep),
+        "por_arquetipo": _desempeno_por_arquetipo(
+            registros, puntos_max_defecto=puntos_max_defecto
+        ),
     }
 
 
@@ -553,6 +590,7 @@ def calcular_dificultad(
 
     pts_cfg = cfg["formato"].get("puntos_por_pregunta") or []
     puntos_max_def = float(pts_cfg[0]) if pts_cfg else 2.5
+    desempeno = _desempeno_por_arquetipo(registros, puntos_max_defecto=puntos_max_def)
     emp = contra_calificaciones(
         registros,
         rasgos_cfg,
@@ -629,6 +667,7 @@ def calcular_dificultad(
         "dificultad_total_examen": dificultad_total_examen,
         "examenes_detalle": examenes_detalle,
         "contra_calificaciones": emp,
+        "desempeno_por_arquetipo": desempeno,
         "procedencia": construir_procedencia(
             base, ("materia.toml", "materia.json", "03_items.jsonl", "05_etiquetas.csv")
         ),
