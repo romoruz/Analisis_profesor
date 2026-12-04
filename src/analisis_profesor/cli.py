@@ -16,7 +16,6 @@ from pathlib import Path
 from analisis_profesor import __version__
 
 PENDIENTES: dict[str, tuple[str, str]] = {
-    "verificar-enunciados": ("Fase H (H.3)", "recalcula cuantiles y probabilidades de enunciados"),
     "consenso": ("Fase H (H.2)", "compara corridas de distintas IAs por unidad"),
     "evaluar": ("Fase H (H.4)", "puntúa una predicción congelada contra el examen real"),
 }
@@ -117,6 +116,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     s_ficha = sub.add_parser("ficha", help="JSONs -> entregables/FICHA_TECNICA.md")
     s_ficha.add_argument("materia", help="id de la materia en trabajo/<id>/")
+    s_vene = sub.add_parser(
+        "verificar-enunciados",
+        help="recalcula cuantiles, probabilidades e intervalos de SIMULACROS.md y guías (H.3)",
+    )
+    s_vene.add_argument("materia", help="id de la materia en trabajo/<id>/")
+    s_vene.add_argument("--archivo", default=None, help="ruta alternativa al archivo a revisar")
+    s_vene.add_argument(
+        "--tolerancia", type=float, default=5e-4, help="tolerancia máxima frente a scipy"
+    )
     for nombre, (_fase, ayuda) in PENDIENTES.items():
         s = sub.add_parser(nombre, help=ayuda)
         s.add_argument("args", nargs="*")
@@ -445,6 +453,24 @@ def main(argv: list[str] | None = None) -> int:
         destino = generar_ficha_tecnica(a.materia)
         print(f"Ficha técnica escrita en {destino}.")
         return 0
+    if a.cmd == "verificar-enunciados":
+        from analisis_profesor.enunciados import verificar_enunciados
+
+        archivos_opt = [Path(a.archivo)] if a.archivo else None
+        try:
+            res = verificar_enunciados(a.materia, archivos=archivos_opt, tol=a.tolerancia)
+        except (FileNotFoundError, ImportError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        estado = "OK" if res["valido"] else "CON ERRORES"
+        print(
+            f"Verificación de enunciados ({a.materia}): {estado} -> "
+            f"trabajo/{a.materia}/13_verificacion_enunciados.json "
+            f"({res['n_ok']}/{res['n_verificados']} OK)"
+        )
+        for err in res["errores"]:
+            print(f"  Error: {err}")
+        return 0 if res["valido"] else 1
     fase, _ = PENDIENTES[a.cmd]
     print(f"PENDIENTE: `{a.cmd}` se implementa en la {fase} (docs/ROADMAP.md). "
           "Mientras tanto, haz este paso a mano según el Anexo C de PROTOCOLO.md.")

@@ -293,7 +293,7 @@ de 0.2).
 
       *Acepta:* sobre las dos corridas de estmat, reporta las 6 unidades con su diferencia, y el
       α de fuentes se calcula sobre los 32 ids de examen.
-- [ ] H.3 **`ap.py verificar-enunciados <id>`:** extrae de `SIMULACROS.md` (y de la guía) los
+- [x] H.3 **`ap.py verificar-enunciados <id>`:** extrae de `SIMULACROS.md` (y de la guía) los
       cuantiles t, χ², F y z, Φ(x), probabilidades binomiales y de Poisson, y límites de
       Clopper-Pearson y de Poisson exactos; los recalcula con scipy y reporta diferencias
       > 5·10⁻⁴.
