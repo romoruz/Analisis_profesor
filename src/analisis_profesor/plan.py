@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from analisis_profesor.armado import _cargar_puntos_molde_respaldo, asignar_puntos_examen
+from analisis_profesor.armado import asignar_puntos_examen, cargar_puntos_molde_respaldo
 from analisis_profesor.config import leer_config_materia
 from analisis_profesor.esquemas import Item, leer_jsonl
 from analisis_profesor.estadistica import intervalo_jeffreys
@@ -216,6 +216,12 @@ def _reconstruir_cfg_modelo_desde_json(cfg_materia: Mapping, mod: Mapping) -> di
 
 
 def _extraer_fraccion_perdida(dif: Mapping[str, Any]) -> dict[str, float]:
+    """Calcula la fracción de puntos perdidos por arquetipo desde `06_dificultad.json`.
+
+    Fuente: especificación G.5 (`--ponderar-desempeno`): usa `puntos_perdidos / de`
+    (o `pct_perdido / 100` si falta `de`) para ponderar `puntos_esperados` por
+    `(1 + fraccion_perdida)` manteniendo `total_puntos_esperados` del examen real.
+    """
     desemp = dif.get("desempeno_por_arquetipo")
     if desemp is None:
         desemp = (dif.get("contra_calificaciones") or {}).get("por_arquetipo") or []
@@ -285,7 +291,7 @@ def calcular_plan(
         str(k): float(v)
         for k, v in (cfg_materia.get("restricciones", {}).get("puntos") or {}).items()
     }
-    puntos_molde = _cargar_puntos_molde_respaldo(base, mod, cfg_materia)
+    puntos_molde = cargar_puntos_molde_respaldo(base, mod, cfg_materia)
     puntos_total_cfg = cfg_materia["formato"].get("puntos_total")
     total_molde = (
         float(puntos_total_cfg) if puntos_total_cfg is not None else puntos_molde.get("total")

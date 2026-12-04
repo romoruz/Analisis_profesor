@@ -112,9 +112,10 @@ def asignar_puntos_examen(
     return pts_red
 
 
-def _cargar_puntos_molde_respaldo(
+def cargar_puntos_molde_respaldo(
     base: Path, mod: Mapping, cfg_materia: Mapping
 ) -> dict:
+    """Obtiene los puntos del molde desde `07_modelo.json` o `03_items.jsonl`."""
     puntos_molde = mod.get("parametros_derivados", {}).get("puntos_molde")
     if isinstance(puntos_molde, dict) and (
         puntos_molde.get("por_arquetipo") or puntos_molde.get("total")
@@ -255,7 +256,7 @@ def armar_simulacros(
         str(k): float(v)
         for k, v in (cfg_materia.get("restricciones", {}).get("puntos") or {}).items()
     }
-    puntos_molde = _cargar_puntos_molde_respaldo(base, mod, cfg_materia)
+    puntos_molde = cargar_puntos_molde_respaldo(base, mod, cfg_materia)
     mediana_por_arq = puntos_molde.get("por_arquetipo") or {}
     puntos_total_cfg = cfg_materia["formato"].get("puntos_total")
     total_molde = (

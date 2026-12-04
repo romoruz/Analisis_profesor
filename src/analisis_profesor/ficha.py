@@ -9,7 +9,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from analisis_profesor.armado import _cargar_puntos_molde_respaldo
+from analisis_profesor.armado import cargar_puntos_molde_respaldo
 from analisis_profesor.config import leer_config_materia
 from analisis_profesor.esquemas import Etiqueta, Item, leer_jsonl
 from analisis_profesor.etiquetas import leer_etiquetas
@@ -77,7 +77,8 @@ def _ejercicios_prioritarios(
 ) -> dict[str, dict[str, list[str]]]:
     sim_examen = (similitud or {}).get("preguntas_examen") or {}
     umbral_copia = float((similitud or {}).get("umbral_copia", 0.5))
-    p95_base = float(((similitud or {}).get("linea_base") or {}).get("p95", 0.0))
+    p95_raw = ((similitud or {}).get("linea_base") or {}).get("p95")
+    p95_base = float(p95_raw) if p95_raw is not None and float(p95_raw) > 0 else None
 
     max_sim_tarea: dict[str, float] = {}
     for info in sim_examen.values():
@@ -126,7 +127,7 @@ def _ejercicios_prioritarios(
                 sim_val = max_sim_tarea[et.item_id]
                 if sim_val > umbral_copia:
                     candidatos_sim.append((sim_val, "casi copia", et.item_id))
-                elif sim_val > p95_base:
+                elif p95_base is not None and sim_val > p95_base:
                     candidatos_sim.append((sim_val, "adaptación", et.item_id))
             elif et.nivel:
                 niv = "adaptación" if et.nivel == "adaptacion" else et.nivel
@@ -249,7 +250,7 @@ def generar_ficha_tecnica(
     lineas.append(f"| Examen completo | {preg_txt} | {pts_txt} | {min_txt} | {ob_txt} |")
 
     pts_total_cfg = cfg.get("formato", {}).get("puntos_total")
-    mediana_molde = _cargar_puntos_molde_respaldo(base, mod, cfg).get("total")
+    mediana_molde = cargar_puntos_molde_respaldo(base, mod, cfg).get("total")
     if (
         pts_total_cfg is None
         and mediana_molde is not None
