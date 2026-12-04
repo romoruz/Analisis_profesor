@@ -347,6 +347,13 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
         str(nom): [str(k) for k in (vals if isinstance(vals, (list, tuple)) else [vals])]
         for nom, vals in grupos_raw.items()
     }
+    horas_raw = crudo.get("horas_estudio") or {}
+    horas_estudio: dict[str, float] = {}
+    for k_h, val_h in horas_raw.items():
+        h_f = float(val_h)
+        if h_f <= 0:
+            raise ValueError(f"horas_estudio[{k_h!r}] debe ser > 0 (llegó {val_h})")
+        horas_estudio[str(k_h)] = h_f
 
     return {
         "id": str(crudo.get("id", "")),
@@ -362,4 +369,5 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
         "modelo": modelo,
         "restricciones": restricciones,
         "grupos": grupos,
+        "horas_estudio": horas_estudio,
     }

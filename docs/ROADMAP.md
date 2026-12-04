@@ -241,7 +241,7 @@ Datos de aceptación:
 - [x] G.8 `ap.py verificar <id> --archivo 10_verificacion_guia.md`, para la guía completa (§11).
 
 **Lote G3: ficha técnica y plan de estudio** (`plan.py`, `ficha.py`, `validacion_guia.py`)
-- [ ] G.4 `ap.py plan <id>` → `11_plan.json`.
+- [x] G.4 `ap.py plan <id>` → `11_plan.json`.
       - Horas por arquetipo: `[horas_estudio]` en `materia.toml`; por defecto
         1 + dificultad_media/2.
       - Orden voraz por puntos esperados por hora.
