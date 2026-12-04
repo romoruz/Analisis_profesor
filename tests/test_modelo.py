@@ -608,3 +608,63 @@ def test_aviso_tasa_aceptacion_menor_5_por_ciento(
     modelo_json = json.loads((carpeta / "07_modelo.json").read_text(encoding="utf-8"))
     assert 0.0 < modelo_json["tasa_aceptacion"] < 0.05
     assert modelo_json["avisos_modelo"]
+
+
+def test_final_acumulativo_pesa_cada_parcial_por_igual():
+    from analisis_profesor.modelo import construir_cfg_desde_etiquetas
+
+    etiquetas: list[Etiqueta] = [
+        Etiqueta(item_id="T1:1", arquetipo="A"),
+        Etiqueta(item_id="T2:1", arquetipo="B"),
+        Etiqueta(item_id="T3:1", arquetipo="C"),
+        Etiqueta(item_id="T4:1", arquetipo="D"),
+    ]
+    # 3 exámenes de P1 (todos preguntan A) y 1 examen de P2 (pregunta B), 4 preguntas c/u
+    for ex_id in ("P1_2024-03-01", "P1_2025-03-01", "P1_2026-03-01"):
+        for q in range(1, 5):
+            etiquetas.append(Etiqueta(item_id=f"{ex_id}:Q{q}", arquetipo="A", nivel="nueva"))
+    for q in range(1, 5):
+        etiquetas.append(Etiqueta(item_id=f"P2_2026-04-01:Q{q}", arquetipo="B", nivel="nueva"))
+
+    cfg_base = {
+        "semestre": "2026-II",
+        "arquetipos": {
+            "A": ("Tema A", 20.0),
+            "B": ("Tema B", 20.0),
+            "C": ("Tema C", 20.0),
+            "D": ("Tema D", 20.0),
+        },
+        "formato": {"preguntas": {"4": 1.0}, "minutos": [60, 120]},
+        "modelo": {"beta": 6.0, "suavizado": 0.3, "rho": 0.6},
+    }
+
+    # 1. Con parcial="final" y moldes de P1 (3) + P2 (1): P1 y P2 pesan igual en molde
+    cfg_final = {
+        **cfg_base,
+        "objetivo": {
+            "parcial": "final",
+            "molde": ["P1_2024-03-01", "P1_2025-03-01", "P1_2026-03-01", "P2_2026-04-01"],
+        },
+    }
+    out_final, res_final = construir_cfg_desde_etiquetas(cfg_final, etiquetas)
+    assert out_final["molde"]["A"] == pytest.approx(8.0, abs=1e-6)
+    assert out_final["molde"]["B"] == pytest.approx(8.0, abs=1e-6)
+    assert res_final["molde"] == out_final["molde"]
+
+    # 2. Con parcial="final" y molde=[] (sin exámenes etiquetados `final`): usa todos por igual
+    cfg_auto = {**cfg_base, "objetivo": {"parcial": "final", "molde": []}}
+    out_auto, _ = construir_cfg_desde_etiquetas(cfg_auto, etiquetas)
+    assert out_auto["molde"]["A"] == pytest.approx(8.0, abs=1e-6)
+    assert out_auto["molde"]["B"] == pytest.approx(8.0, abs=1e-6)
+
+    # 3. Sin parcial="final" (p. ej. P1), no repondera por parcial
+    cfg_p1 = {
+        **cfg_base,
+        "objetivo": {
+            "parcial": "P1",
+            "molde": ["P1_2024-03-01", "P1_2025-03-01", "P1_2026-03-01", "P2_2026-04-01"],
+        },
+    }
+    out_p1, _ = construir_cfg_desde_etiquetas(cfg_p1, etiquetas)
+    assert out_p1["molde"] == {"A": 12, "B": 4}
+

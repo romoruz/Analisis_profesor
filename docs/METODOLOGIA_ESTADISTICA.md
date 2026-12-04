@@ -84,6 +84,13 @@ rotación de lo ya preguntado, reserva para demostración y restricciones de for
 4. **Prior simétrico de suavizado:** el valor de 0.3 se justifica con resultados de priors
    objetivos para multinomiales con muchas celdas (a ≈ 0.8/m, Berger, Bernardo y Sun) y se
    incluye en la rejilla.
+5. **Final acumulativo (`parcial = "final"`):** cuando los exámenes molde provienen de varios
+   parciales $\mathcal{P}$ ($|\mathcal{P}| > 1$), cada examen $d$ del parcial $p(d)$ entra al
+   conteo `molde` con peso $w_d = |\text{molde}| / (|\mathcal{P}| \cdot n_{p(d)})$, donde
+   $n_p$ es el número de exámenes de ese parcial. Así todos los parciales pesan por igual en
+   el prior Dirichlet del molde —sin sesgo hacia parciales con más exámenes disponibles—
+   preservando el tamaño efectivo de muestra del molde. Si `molde` se deja vacío en un final y
+   no hay finales previos etiquetados, se usan todos los exámenes disponibles.
 
 **Validación** (la parte más importante):
 
