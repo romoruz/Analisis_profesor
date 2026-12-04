@@ -1,0 +1,492 @@
+"""Verificación automática con SciPy de cuantiles, probabilidades e intervalos en enunciados (H.3).
+
+Extrae de `SIMULACROS.md`, `GUIA_PARCIAL.md` y `guia_completa/*.tex` cuantiles ($t$, $\\chi^2$,
+$F$, $z$), valores de $\\Phi(x)$, probabilidades binomiales, de Poisson y $\\chi^2$, así como
+intervalos exactos de Clopper-Pearson y de Poisson (Garwood), reportando discrepancias > `5e-4`.
+"""
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from analisis_profesor.procedencia import construir_procedencia
+
+try:
+    from scipy import stats
+except ImportError:  # pragma: no cover - entorno puro sin scipy
+    stats = None  # type: ignore[assignment]
+
+TOL_POR_DEFECTO = 5e-4
+
+_RE_TEXT_WRAP = re.compile(r"\\(?:text|mathrm|operatorname|mathbf|mathcal|mathbb)\s*\{([^{}]*)\}")
+_RE_NUM = r"[-+]?\d+(?:\.\d+)?"
+
+
+def _requiere_scipy():
+    if stats is None:
+        raise ImportError(
+            "`verificar-enunciados` requiere scipy instalado (ejecuta en el entorno completo "
+            "o sandbox con scipy)."
+        )
+    return stats
+
+
+def _normalizar_latex(texto: str) -> str:
+    """Simplifica envoltorios LaTeX línea a línea preservando índices y símbolos clave."""
+    s = texto.replace("$", "").replace(r"\(", "").replace(r"\)", "")
+    s = s.replace(r"\[", "").replace(r"\]", "")
+    s = s.replace(r"\left", "").replace(r"\right", "")
+    s = s.replace(r"\,", " ").replace(r"\;", " ").replace(r"\:", " ").replace("~", " ")
+    for _ in range(3):
+        s_nuevo = _RE_TEXT_WRAP.sub(r"\1", s)
+        if s_nuevo == s:
+            break
+        s = s_nuevo
+    s = s.replace("≤", "<=").replace("≥", ">=").replace("≈", "=")
+    s = s.replace(r"\approx", "=").replace(r"\leqslant", "<=").replace(r"\geqslant", ">=")
+    s = s.replace(r"\leq", "<=").replace(r"\geq", ">=").replace(r"\le", "<=").replace(r"\ge", ">=")
+    return s
+
+
+def _separar_args(raw: str) -> list[float] | None:
+    partes = [p.strip() for p in re.split(r"[,;]+", raw) if p.strip()]
+    vals: list[float] = []
+    for p in partes:
+        if not re.fullmatch(_RE_NUM, p):
+            return None
+        vals.append(float(p))
+    return vals
+
+
+def _separar_prob_y_dfs(vals: Sequence[float], n_dfs: int) -> tuple[float, list[int]] | None:
+    """Distingue la probabilidad `p in (0, 1)` de los grados de libertad enteros `>= 1`."""
+    if len(vals) != n_dfs + 1:
+        return None
+    probs = [v for v in vals if 0.0 < v < 1.0]
+    dfs = [v for v in vals if not (0.0 < v < 1.0)]
+    if len(probs) != 1 or len(dfs) != n_dfs:
+        return None
+    dfs_int: list[int] = []
+    for d in dfs:
+        if d < 1.0 or abs(d - round(d)) > 1e-9:
+            return None
+        dfs_int.append(int(round(d)))
+    return float(probs[0]), dfs_int
+
+
+def _cuantil_simetrico(dist: Any, p: float, reportado: float, *args: int) -> float:
+    if p < 0.5 and reportado >= 0.0:
+        return float(dist.isf(p, *args))
+    return float(dist.ppf(p, *args))
+
+
+def _cuantil_cola_cercana(dist: Any, p: float, reportado: float, *args: int) -> float:
+    cand_ppf = float(dist.ppf(p, *args))
+    cand_isf = float(dist.isf(p, *args))
+    return cand_ppf if abs(reportado - cand_ppf) <= abs(reportado - cand_isf) else cand_isf
+
+
+def _clopper_pearson_exacto(s: int, n: int, alpha: float) -> tuple[float, float]:
+    """Límites exactos de Clopper-Pearson (1934) vía cuantiles Beta (`scipy.stats.beta.ppf`)."""
+    sci_stats = _requiere_scipy()
+    lo = 0.0 if s == 0 else float(sci_stats.beta.ppf(alpha / 2.0, s, n - s + 1))
+    hi = 1.0 if s == n else float(sci_stats.beta.ppf(1.0 - alpha / 2.0, s + 1, n - s))
+    return lo, hi
+
+
+def _poisson_exacto(k: int, alpha: float, *, exposicion: float = 1.0) -> tuple[float, float]:
+    """Límites exactos de Garwood (1936) para Poisson vía `scipy.stats.chi2.ppf`."""
+    sci_stats = _requiere_scipy()
+    lo = 0.0 if k == 0 else float(sci_stats.chi2.ppf(alpha / 2.0, 2 * k)) / (2.0 * exposicion)
+    hi = float(sci_stats.chi2.ppf(1.0 - alpha / 2.0, 2 * (k + 1))) / (2.0 * exposicion)
+    return lo, hi
+
+
+def _prob_discreta(dist_obj: Any, op: str, k_val: float) -> float | None:
+    if abs(k_val - round(k_val)) > 1e-9:
+        return None
+    k = int(round(k_val))
+    if op == "=":
+        return float(dist_obj.pmf(k))
+    if op == "<=":
+        return float(dist_obj.cdf(k))
+    if op == "<":
+        return float(dist_obj.cdf(k - 1))
+    if op == ">=":
+        return float(dist_obj.sf(k - 1))
+    if op == ">":
+        return float(dist_obj.sf(k))
+    return None
+
+
+def _prob_continua(dist_obj: Any, op: str, x_val: float) -> float | None:
+    if op in ("<=", "<"):
+        return float(dist_obj.cdf(x_val))
+    if op in (">=", ">"):
+        return float(dist_obj.sf(x_val))
+    return None
+
+
+def _extraer_alfa(bloque: str) -> float:
+    m_alpha = re.search(r"(?:\\alpha|alpha)\s*=\s*(0?\.\d+)", bloque, re.I)
+    if m_alpha:
+        val = float(m_alpha.group(1))
+        if 0.0 < val < 0.5:
+            return val
+    m_pct = re.search(r"(\d{2}(?:\.\d+)?)\s*%", bloque)
+    if m_pct:
+        conf = float(m_pct.group(1)) / 100.0
+        if 0.5 < conf < 1.0:
+            return 1.0 - conf
+    return 0.05
+
+
+def _extraer_limites(bloque: str) -> tuple[float, float] | None:
+    patrones = (
+        rf"(?:l[ií]mites?|intervalo(?:\s+exacto)?|IC)[^(\[\n]*"
+        rf"[(\[]\s*({_RE_NUM})\s*[,;]\s*({_RE_NUM})\s*[)\]]",
+        rf"l[ií]mites?\s+(?:son\s+)?({_RE_NUM})\s+y\s+({_RE_NUM})",
+        rf":\s*[(\[]\s*({_RE_NUM})\s*[,;]\s*({_RE_NUM})\s*[)\]]",
+        rf"(?:es|son)\s*[(\[]\s*({_RE_NUM})\s*[,;]\s*({_RE_NUM})\s*[)\]]",
+    )
+    for pat in patrones:
+        m = re.search(pat, bloque, re.I)
+        if m:
+            lo, hi = float(m.group(1)), float(m.group(2))
+            if lo < hi:
+                return lo, hi
+    return None
+
+
+def _registrar(
+    destino: list[dict[str, Any]],
+    vistos: set[tuple[str, int, str, str]],
+    *,
+    fuente: str,
+    linea: int,
+    tipo: str,
+    expresion: str,
+    reportado: float | list[float],
+    esperado: float | list[float],
+    tol: float,
+) -> None:
+    clave = (fuente, linea, tipo, expresion.strip())
+    if clave in vistos:
+        return
+    vistos.add(clave)
+    if isinstance(reportado, list) and isinstance(esperado, list):
+        diff = max(abs(r - e) for r, e in zip(reportado, esperado, strict=True))
+        rep_out: Any = [round(r, 6) for r in reportado]
+        esp_out: Any = [round(e, 6) for e in esperado]
+    else:
+        diff = abs(float(reportado) - float(esperado))
+        rep_out = round(float(reportado), 6)
+        esp_out = round(float(esperado), 6)
+    destino.append(
+        {
+            "archivo": fuente,
+            "linea": linea,
+            "tipo": tipo,
+            "expresion": expresion.strip(),
+            "reportado": rep_out,
+            "esperado": esp_out,
+            "diferencia": round(diff, 6),
+            "tol": tol,
+            "ok": diff <= tol,
+        }
+    )
+
+
+def verificar_enunciados_texto(
+    texto: str,
+    *,
+    fuente: str = "",
+    tol: float = TOL_POR_DEFECTO,
+) -> list[dict[str, Any]]:
+    """Extrae y verifica cuantiles, $\\Phi$, probabilidades e intervalos de `texto`.
+
+    Fuente: `docs/ROADMAP.md` §H.3; cuantiles e intervalos exactos calculados con
+    `scipy.stats` (`t`, `chi2`, `f`, `norm`, `binom`, `poisson`, `beta`).
+    """
+    sci_stats = _requiere_scipy()
+    norm_texto = _normalizar_latex(texto)
+    lineas = norm_texto.splitlines()
+    hallazgos: list[dict[str, Any]] = []
+    vistos: set[tuple[str, int, str, str]] = set()
+    contexto_vars: dict[str, tuple[str, tuple[float, ...]]] = {}
+
+    pat_t = re.compile(rf"\bt\s*(?:_\s*\{{([^}}]+)\}}|\(\s*([^)]+)\s*\))\s*=\s*({_RE_NUM})")
+    pat_chi_sub = re.compile(
+        rf"(?:\\chi\^2|chi\^2|chi2|χ2)\s*_\s*\{{([^}}]+)\}}"
+        rf"(?:\s*\(\s*([01]?\.\d+)\s*\))?\s*=\s*({_RE_NUM})"
+    )
+    pat_chi_int = re.compile(
+        rf"(?:\\chi\^2|chi\^2|chi2|χ2)\s*_\s*(\d+)\s*\(\s*([01]?\.\d+)\s*\)\s*=\s*({_RE_NUM})"
+    )
+    pat_f = re.compile(rf"\bF\s*(?:_\s*\{{([^}}]+)\}}|\(\s*([^)]+)\s*\))\s*=\s*({_RE_NUM})")
+    pat_z = re.compile(rf"\bz\s*_\s*\{{?\s*(0?\.\d+)\s*\}}?\s*=\s*({_RE_NUM})")
+    pat_phi = re.compile(rf"(?:\\Phi|Phi|Φ)\s*\(\s*({_RE_NUM})\s*\)\s*=\s*({_RE_NUM})")
+
+    pat_def_binom = re.compile(
+        rf"\b([A-Za-z][A-Za-z0-9_]*)\s*(?:\\sim|~)\s*"
+        rf"(?:Binomial|Binom|Bin|B)\s*\(\s*(\d+)\s*,\s*({_RE_NUM})\s*\)",
+        re.I,
+    )
+    pat_def_pois = re.compile(
+        rf"\b([A-Za-z][A-Za-z0-9_]*)\s*(?:\\sim|~)\s*(?:Poisson|Pois)\s*\(\s*({_RE_NUM})\s*\)",
+        re.I,
+    )
+    pat_def_chi = re.compile(
+        r"\b([A-Za-z][A-Za-z0-9_]*)\s*(?:\\sim|~)\s*"
+        r"(?:\\chi\^2|chi\^2|chi2|χ2)\s*(?:_\s*\{?\s*(\d+)\s*\}?|\(\s*(\d+)\s*\))"
+    )
+    pat_prob = re.compile(
+        rf"(?:\\mathbb\s*\{{P\}}|P)\s*\(\s*([A-Za-z][A-Za-z0-9_]*)\s*(<=|>=|=|<|>)\s*"
+        rf"({_RE_NUM})\s*\)\s*=\s*(0?\.\d+|1(?:\.0+)?)"
+    )
+
+    for num_ln, ln in enumerate(lineas, start=1):
+        if ln.lstrip().startswith("#"):
+            contexto_vars.clear()
+
+        for m in pat_def_binom.finditer(ln):
+            n_val, p_val = int(m.group(2)), float(m.group(3))
+            if n_val >= 1 and 0.0 <= p_val <= 1.0:
+                contexto_vars[m.group(1)] = ("binom", (float(n_val), p_val))
+        for m in pat_def_pois.finditer(ln):
+            lam = float(m.group(2))
+            if lam > 0.0:
+                contexto_vars[m.group(1)] = ("poisson", (lam,))
+        for m in pat_def_chi.finditer(ln):
+            df_val = int(m.group(2) or m.group(3))
+            if df_val >= 1:
+                contexto_vars[m.group(1)] = ("chi2", (float(df_val),))
+
+        for m in pat_t.finditer(ln):
+            args_raw = m.group(1) or m.group(2)
+            vals = _separar_args(args_raw)
+            parsed = _separar_prob_y_dfs(vals, 1) if vals else None
+            if parsed:
+                p_val, [df] = parsed
+                rep = float(m.group(3))
+                esp = _cuantil_simetrico(sci_stats.t, p_val, rep, df)
+                _registrar(
+                    hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_t",
+                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol,
+                )
+
+        for m in pat_chi_sub.finditer(ln):
+            args_raw = m.group(1) + (f", {m.group(2)}" if m.group(2) else "")
+            vals = _separar_args(args_raw)
+            parsed = _separar_prob_y_dfs(vals, 1) if vals else None
+            if parsed:
+                p_val, [df] = parsed
+                rep = float(m.group(3))
+                esp = _cuantil_cola_cercana(sci_stats.chi2, p_val, rep, df)
+                _registrar(
+                    hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_chi2",
+                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol,
+                )
+        for m in pat_chi_int.finditer(ln):
+            df, p_val, rep = int(m.group(1)), float(m.group(2)), float(m.group(3))
+            if df >= 1 and 0.0 < p_val < 1.0:
+                esp = _cuantil_cola_cercana(sci_stats.chi2, p_val, rep, df)
+                _registrar(
+                    hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_chi2",
+                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol,
+                )
+
+        for m in pat_f.finditer(ln):
+            args_raw = m.group(1) or m.group(2)
+            vals = _separar_args(args_raw)
+            parsed = _separar_prob_y_dfs(vals, 2) if vals else None
+            if parsed:
+                p_val, [d1, d2] = parsed
+                rep = float(m.group(3))
+                esp = _cuantil_cola_cercana(sci_stats.f, p_val, rep, d1, d2)
+                _registrar(
+                    hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_F",
+                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol,
+                )
+
+        for m in pat_z.finditer(ln):
+            p_val, rep = float(m.group(1)), float(m.group(2))
+            if 0.0 < p_val < 1.0:
+                esp = _cuantil_simetrico(sci_stats.norm, p_val, rep)
+                _registrar(
+                    hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_z",
+                    expresion=m.group(0), reportado=rep, esperado=esp, tol=tol,
+                )
+
+        for m in pat_phi.finditer(ln):
+            x_val, rep = float(m.group(1)), float(m.group(2))
+            esp = float(sci_stats.norm.cdf(x_val))
+            _registrar(
+                hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="phi",
+                expresion=m.group(0), reportado=rep, esperado=esp, tol=tol,
+            )
+
+        for m in pat_prob.finditer(ln):
+            var_nom, op = m.group(1), m.group(2)
+            k_raw, rep_raw = float(m.group(3)), float(m.group(4))
+            spec = contexto_vars.get(var_nom)
+            if spec is None:
+                continue
+            familia, params = spec
+            if familia == "binom":
+                esp_p = _prob_discreta(sci_stats.binom(int(params[0]), params[1]), op, k_raw)
+                tipo_p = "prob_binomial"
+            elif familia == "poisson":
+                esp_p = _prob_discreta(sci_stats.poisson(params[0]), op, k_raw)
+                tipo_p = "prob_poisson"
+            else:
+                esp_p = _prob_continua(sci_stats.chi2(int(params[0])), op, k_raw)
+                tipo_p = "prob_chi2"
+            if esp_p is not None:
+                _registrar(
+                    hallazgos, vistos, fuente=fuente, linea=num_ln, tipo=tipo_p,
+                    expresion=m.group(0), reportado=rep_raw, esperado=esp_p, tol=tol,
+                )
+
+    # Intervalos exactos (por oración/línea y respaldo por párrafo si se parte en varias líneas)
+    ventanas: list[tuple[int, str]] = []
+    for num_ln, ln in enumerate(lineas, start=1):
+        limpia_ln = ln.strip()
+        if limpia_ln:
+            ventanas.append((num_ln, limpia_ln))
+    linea_actual = 1
+    for parrafo in re.split(r"\n\s*\n", norm_texto):
+        limpio = " ".join(parrafo.splitlines()).strip()
+        if limpio and not (
+            re.search(r"clopper[-\s]*pearson", limpio, re.I)
+            and re.search(r"poisson[^\n.]{0,30}exact|garwood", limpio, re.I)
+        ):
+            ventanas.append((linea_actual, limpio))
+        linea_actual += parrafo.count("\n") + 2
+
+    vistos_cp: set[tuple[str, str]] = set()
+    vistos_pe: set[tuple[str, str]] = set()
+    for num_ln, bloque in ventanas:
+        if re.search(r"clopper[-\s]*pearson", bloque, re.I):
+            m_n = re.search(r"\bn\s*=\s*(\d+)", bloque)
+            m_s = re.search(r"\b[sxk]\s*=\s*(\d+)", bloque)
+            if not (m_n and m_s):
+                m_de = re.search(r"(\d+)\s+(?:[eé]xitos?\s+)?de\s+(\d+)", bloque, re.I)
+                if m_de:
+                    s_val, n_val = int(m_de.group(1)), int(m_de.group(2))
+                else:
+                    s_val, n_val = -1, -1
+            else:
+                n_val, s_val = int(m_n.group(1)), int(m_s.group(1))
+            lim = _extraer_limites(bloque)
+            if lim and 0 <= s_val <= n_val and n_val >= 1:
+                alpha = _extraer_alfa(bloque)
+                clave_cp = (f"{n_val}:{s_val}:{alpha:g}", f"{lim[0]}:{lim[1]}")
+                if clave_cp not in vistos_cp:
+                    vistos_cp.add(clave_cp)
+                    lo_e, hi_e = _clopper_pearson_exacto(s_val, n_val, alpha)
+                    _registrar(
+                        hallazgos, vistos, fuente=fuente, linea=num_ln,
+                        tipo="clopper_pearson",
+                        expresion=f"Clopper-Pearson(n={n_val}, s={s_val}, alpha={alpha:g})",
+                        reportado=[lim[0], lim[1]], esperado=[lo_e, hi_e], tol=tol,
+                    )
+
+        if re.search(r"poisson[^\n.]{0,30}exact|exact[^\n.]{0,30}poisson|garwood", bloque, re.I):
+            m_k = re.search(r"\b[ksx]\s*=\s*(\d+)", bloque)
+            m_t = re.search(r"\b[Tn]\s*=\s*(\d+(?:\.\d+)?)", bloque)
+            lim = _extraer_limites(bloque)
+            if lim and m_k:
+                k_val = int(m_k.group(1))
+                exp_val = float(m_t.group(1)) if m_t else 1.0
+                alpha = _extraer_alfa(bloque)
+                clave_pe = (f"{k_val}:{exp_val:g}:{alpha:g}", f"{lim[0]}:{lim[1]}")
+                if k_val >= 0 and exp_val > 0 and clave_pe not in vistos_pe:
+                    vistos_pe.add(clave_pe)
+                    lo_e, hi_e = _poisson_exacto(k_val, alpha, exposicion=exp_val)
+                    _registrar(
+                        hallazgos, vistos, fuente=fuente, linea=num_ln,
+                        tipo="poisson_exacto",
+                        expresion=f"Poisson-exacto(k={k_val}, T={exp_val:g}, alpha={alpha:g})",
+                        reportado=[lim[0], lim[1]], esperado=[lo_e, hi_e], tol=tol,
+                    )
+
+    return hallazgos
+
+
+def _archivos_enunciados_por_defecto(base: Path) -> list[Path]:
+    entregables = base / "entregables"
+    encontrados: list[Path] = []
+    for nom in ("SIMULACROS.md", "GUIA_PARCIAL.md"):
+        cand = entregables / nom
+        if cand.is_file():
+            encontrados.append(cand)
+    dir_completa = entregables / "guia_completa"
+    if dir_completa.is_dir():
+        encontrados.extend(sorted(dir_completa.rglob("*.tex")))
+    return encontrados
+
+
+def verificar_enunciados(
+    materia: str,
+    raiz_trabajo: Path | None = None,
+    *,
+    archivos: Sequence[Path] | None = None,
+    tol: float = TOL_POR_DEFECTO,
+) -> dict[str, Any]:
+    """Recalcula cuantiles, probabilidades e intervalos en enunciados de `trabajo/<materia>/`.
+
+    Fuente: `docs/ROADMAP.md` §H.3 y `docs/pruebas_chat/estmat_gemini_2026-12-01.md`.
+    Guarda el reporte en `trabajo/<materia>/13_verificacion_enunciados.json`.
+    """
+    _requiere_scipy()
+    base = (raiz_trabajo or Path("trabajo")) / materia
+    rutas = list(archivos) if archivos is not None else _archivos_enunciados_por_defecto(base)
+    if not rutas:
+        raise FileNotFoundError(
+            f"No hay SIMULACROS.md ni guía en {base / 'entregables'} para verificar enunciados."
+        )
+
+    items: list[dict[str, Any]] = []
+    fuentes_str: list[str] = []
+    for ruta in rutas:
+        try:
+            rel = str(ruta.relative_to(base))
+        except ValueError:
+            rel = str(ruta)
+        fuentes_str.append(rel)
+        items.extend(
+            verificar_enunciados_texto(ruta.read_text(encoding="utf-8"), fuente=rel, tol=tol)
+        )
+
+    fallidos = [it for it in items if not it["ok"]]
+    errores = [
+        f"{it['archivo']}:{it['linea']} [{it['tipo']}] `{it['expresion']}` "
+        f"reporta {it['reportado']} vs esperado {it['esperado']} (dif={it['diferencia']})"
+        for it in fallidos
+    ]
+    salida: dict[str, Any] = {
+        "materia": materia,
+        "tol": tol,
+        "archivos": fuentes_str,
+        "n_verificados": len(items),
+        "n_ok": len(items) - len(fallidos),
+        "n_fallidos": len(fallidos),
+        "valido": len(fallidos) == 0,
+        "items": items,
+        "errores": errores,
+        "procedencia": construir_procedencia(base, tuple(fuentes_str)),
+    }
+    destino = base / "13_verificacion_enunciados.json"
+    destino.write_text(json.dumps(salida, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return salida
+
+
+__all__ = [
+    "TOL_POR_DEFECTO",
+    "verificar_enunciados",
+    "verificar_enunciados_texto",
+]
