@@ -284,7 +284,7 @@ de 0.2).
       antes que la tabla por arquetipo.
       *Acepta:* con los `07_modelo.json` de Claude y Gemini de estmat, la tabla coincide con la
       bitácora (±0.01).
-- [ ] H.2 **`ap.py consenso <trabajo1> <trabajo2> [...]`** → `12_consenso.json`:
+- [x] H.2 **`ap.py consenso <trabajo1> <trabajo2> [...]`** → `12_consenso.json`:
       - preguntas esperadas por unidad de cada corrida, promedio y dispersión;
       - α de Krippendorff entre corridas para `fuente` y `nivel` en los ids de examen comunes;
       - pares de reciclaje en los que coinciden;

@@ -15,6 +15,7 @@ ARCHIVOS_SOLO_STDLIB = frozenset(
         "banco.py",
         "cli.py",
         "config.py",
+        "consenso.py",
         "esquemas.py",
         "etiquetas.py",
         "evaluar.py",

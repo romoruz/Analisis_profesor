@@ -15,9 +15,7 @@ from pathlib import Path
 
 from analisis_profesor import __version__
 
-PENDIENTES: dict[str, tuple[str, str]] = {
-    "consenso": ("Fase H (H.2)", "compara corridas de distintas IAs por unidad"),
-}
+PENDIENTES: dict[str, tuple[str, str]] = {}
 
 LIBRERIAS = {  # nombre de import: para qué sirve
     "numpy": "obligatoria para el modo completo",
@@ -133,6 +131,22 @@ def main(argv: list[str] | None = None) -> int:
     s_eval.add_argument(
         "--prediccion", default=None, help="ruta alternativa al JSON de predicción congelada"
     )
+    s_con = sub.add_parser(
+        "consenso",
+        help="compara 2+ corridas por unidad y acuerdo de reciclaje -> 12_consenso.json",
+    )
+    s_con.add_argument(
+        "trabajos",
+        nargs="+",
+        help="carpetas (o IDs bajo trabajo/) de las corridas a comparar (mínimo 2)",
+    )
+    s_con.add_argument(
+        "--salida",
+        default=None,
+        help="ruta de salida alternativa (por defecto <trabajo1>/12_consenso.json)",
+    )
+    s_con.add_argument("--semilla", type=int, default=2026, help="semilla para IC bootstrap de α")
+    s_con.add_argument("--remuestras", type=int, default=2000, help="réplicas bootstrap para α")
     for nombre, (_fase, ayuda) in PENDIENTES.items():
         s = sub.add_parser(nombre, help=ayuda)
         s.add_argument("args", nargs="*")
@@ -509,6 +523,41 @@ def main(argv: list[str] | None = None) -> int:
             f"afirmaciones={af['cumplidas']}/{af['total']} "
             f"(indet={af['indeterminadas']})"
         )
+        return 0
+    if a.cmd == "consenso":
+        from analisis_profesor.consenso import calcular_consenso
+
+        ruta_out = Path(a.salida) if a.salida else None
+        try:
+            res = calcular_consenso(
+                a.trabajos,
+                ruta_salida=ruta_out,
+                semilla=a.semilla,
+                n_remuestras=a.remuestras,
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        dest_txt = str(ruta_out) if ruta_out else str(Path(res["rutas"][0]) / "12_consenso.json")
+        ac = res["acuerdo_reciclaje"]
+        a_f = ac["fuente"]
+        a_n = ac["nivel"]
+        print(
+            f"Consenso entre {res['n_corridas']} corridas guardado en {dest_txt} "
+            f"(ids_examen_comunes={res['n_ids_examen_comunes']}, "
+            f"pares_reciclaje={res['n_pares_reciclaje_comunes']}):"
+        )
+        for nom_u, iu in res["esperadas_por_unidad"].items():
+            print(
+                f"  {nom_u}: media={iu['promedio']:.3f}, dif={iu['diferencia']:.3f}, "
+                f"rango={iu['rango']}"
+            )
+        print(
+            f"  α Krippendorff fuente={a_f['alfa']} (ic={a_f['ic']}, n={a_f['n_unidades']}); "
+            f"nivel={a_n['alfa']} (ic={a_n['ic']}, n={a_n['n_unidades']})"
+        )
+        for av in res["avisos"]:
+            print(f"  Aviso: {av}")
         return 0
     fase, _ = PENDIENTES[a.cmd]
     print(f"PENDIENTE: `{a.cmd}` se implementa en la {fase} (docs/ROADMAP.md). "
