@@ -338,7 +338,7 @@ Ver `docs/pruebas_chat/ronda3_estmat_2026-12-05.md`. G.11 queda cumplida con esa
       resultados numéricos en las soluciones de `cap_simulado.tex` y en los ejemplos sin
       `\verificado`, y los reporta como `sin_verificar`.
       *Acepta:* sobre la guía de Claude de la ronda 3 (fixture), la P5(b) aparece sin verificar.
-- [ ] R3.4 **Consenso con segmentaciones distintas:** si más del 20 % de los ids de examen no se
+- [x] R3.4 **Consenso con segmentaciones distintas:** si más del 20 % de los ids de examen no se
       comparten, `consenso` lo marca como causa probable del bajo α y lista los documentos con
       segmentación distinta.
 
