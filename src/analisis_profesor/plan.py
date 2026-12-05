@@ -7,7 +7,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from analisis_profesor.armado import asignar_puntos_examen, cargar_puntos_molde_respaldo
+from analisis_profesor.armado import (
+    asignar_puntos_examen,
+    cargar_puntos_molde_respaldo,
+    detectar_paso_puntos,
+)
 from analisis_profesor.config import leer_config_materia
 from analisis_profesor.esquemas import Item, leer_jsonl
 from analisis_profesor.estadistica import intervalo_jeffreys
@@ -53,6 +57,7 @@ def calcular_plan_desde_examenes(
     puntos_formato: Sequence[float] = (),
     mediana_por_arquetipo: Mapping[str, float] | None = None,
     total_molde: float | None = None,
+    paso_puntos: float | None = None,
     fraccion_perdida_por_arquetipo: Mapping[str, float] | None = None,
     ponderar_desempeno: bool = False,
     nivel_ic: float = 0.90,
@@ -81,6 +86,7 @@ def calcular_plan_desde_examenes(
             puntos_formato=puntos_formato,
             mediana_por_arquetipo=mediana_por_arquetipo,
             total_molde=total_molde,
+            paso=paso_puntos,
         )
         pts_combo: dict[str, float] = {}
         for k_q, pts_q in zip(combo, pts_lista, strict=True):
@@ -296,6 +302,12 @@ def calcular_plan(
     total_molde = (
         float(puntos_total_cfg) if puntos_total_cfg is not None else puntos_molde.get("total")
     )
+    paso_puntos = detectar_paso_puntos(
+        total_molde,
+        puntos_molde=puntos_molde,
+        puntos_formato=puntos_cfg,
+        restricciones_puntos=rest_puntos,
+    )
     frac_perdida = _extraer_fraccion_perdida(dif) if ponderar_desempeno else {}
 
     arquetipos = cfg_materia.get("arquetipos") or cfg_modelo["arquetipos"]
@@ -308,6 +320,7 @@ def calcular_plan(
         puntos_formato=puntos_cfg,
         mediana_por_arquetipo=puntos_molde.get("por_arquetipo") or {},
         total_molde=total_molde,
+        paso_puntos=paso_puntos,
         fraccion_perdida_por_arquetipo=frac_perdida,
         ponderar_desempeno=ponderar_desempeno,
         usar_scipy=usar_scipy,
