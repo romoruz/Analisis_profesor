@@ -268,3 +268,67 @@ def test_consenso_edge_cases_csv_legacy_fuentes_y_taxonomia(tmp_path: Path):
     res_inc = calcular_consenso([c_incomp1, c_incomp2], semilla=2026, n_remuestras=50)
     assert len(res_inc["esperadas_por_unidad"]["suficiencia"]["por_corrida"]) == 1
     assert any("no se heredan las unidades" in av for av in res_inc["avisos"])
+
+
+def test_r34_consenso_marca_segmentaciones_distintas_y_lista_documentos(tmp_path: Path):
+    from analisis_profesor.consenso import calcular_consenso
+
+    enc = "item_id,arquetipo,fuente,nivel,pasada\n"
+    mod = json.dumps({"K": ["A"], "nombres": {"A": "Unidad A"}, "p_base": {"A": 1.0}})
+
+    # 1. > 20 % no compartidos: P1_2022 segmentado distinto (5 vs 1), FINAL_muestra_2023 vs
+    #    Final_2023 distintos, P2_2025 idéntico en ambas corridas.
+    a1 = tmp_path / "claude"
+    a2 = tmp_path / "gemini"
+    for d in (a1, a2):
+        d.mkdir()
+        (d / "07_modelo.json").write_text(mod, encoding="utf-8")
+
+    (a1 / "05_etiquetas.csv").write_text(
+        enc
+        + "P1_2022:Q1,A,T1:1,adaptación,1\n"
+        + "P1_2022:Q2,A,T1:2,nueva,1\n"
+        + "P1_2022:Q3,A,T1:3,casi copia,1\n"
+        + "P1_2022:Q4,A,T1:4,nueva,1\n"
+        + "P2_2025:Q1,A,T2:1,adaptación,1\n"
+        + "P2_2025:Q2,A,T2:2,nueva,1\n"
+        + "FINAL_muestra_2023:Q1,A,T3:1,nueva,1\n",
+        encoding="utf-8",
+    )
+    (a2 / "05_etiquetas.csv").write_text(
+        enc
+        + "P1_2022:Q1,A,T1:1,adaptación,1\n"
+        + "P2_2025:Q1,A,T2:1,adaptación,1\n"
+        + "P2_2025:Q2,A,T2:2,nueva,1\n"
+        + "Final_2023:Q1,A,T3:1,adaptación,1\n",
+        encoding="utf-8",
+    )
+    res_dist = calcular_consenso([a1, a2], semilla=2026, n_remuestras=50)
+    seg = res_dist["segmentacion_examen"]
+    assert seg["n_ids_examen_comunes"] == 3
+    assert seg["n_ids_examen_union"] == 8
+    assert seg["fraccion_no_compartidos"] > 0.2
+    assert seg["causa_probable_bajo_alfa"] is True
+    docs_dist = {d["documento"]: d for d in seg["documentos_con_segmentacion_distinta"]}
+    assert set(docs_dist) == {"P1_2022", "FINAL_muestra_2023", "Final_2023"}
+    assert "P2_2025" not in docs_dist
+    assert docs_dist["P1_2022"]["motivo"] == "ids_distintos"
+    assert any(
+        "causa probable" in av.lower() and "P1_2022" in av for av in res_dist["avisos"]
+    )
+
+    # 2. <= 20 % no compartidos (9 comunes de 10 totales = 10 %) -> no marca causa probable
+    b1 = tmp_path / "b1"
+    b2 = tmp_path / "b2"
+    for d in (b1, b2):
+        d.mkdir()
+        (d / "07_modelo.json").write_text(mod, encoding="utf-8")
+    comunes_csv = "".join(f"P1_2025:Q{i},A,T1:{i},adaptación,1\n" for i in range(1, 10))
+    (b1 / "05_etiquetas.csv").write_text(
+        enc + comunes_csv + "P1_2025:Q10,A,T1:10,nueva,1\n", encoding="utf-8"
+    )
+    (b2 / "05_etiquetas.csv").write_text(enc + comunes_csv, encoding="utf-8")
+    res_ok = calcular_consenso([b1, b2], semilla=2026, n_remuestras=50)
+    assert res_ok["segmentacion_examen"]["fraccion_no_compartidos"] == pytest.approx(0.1, abs=1e-4)
+    assert res_ok["segmentacion_examen"]["causa_probable_bajo_alfa"] is False
+    assert not any("causa probable" in av.lower() for av in res_ok["avisos"])

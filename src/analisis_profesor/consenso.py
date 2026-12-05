@@ -25,6 +25,54 @@ AVISO_SESGOS_IA = (
     "Las IAs comparten sesgos (errores correlacionados), así que el acuerdo entre corridas "
     "es una cota superior de la confiabilidad y no sustituye una verificación independiente."
 )
+UMBRAL_NO_COMPARTIDOS_SEGMENTACION = 0.20
+
+
+def _analizar_segmentacion_examen(
+    nombres: Sequence[str],
+    datos: Sequence[Mapping[str, Any]],
+    comunes: Sequence[str],
+) -> dict[str, Any]:
+    """Detecta si > 20 % de los IDs de examen no se comparten y lista documentos discrepantes.
+
+    Fuente: `docs/ROADMAP.md` §R3.4 y `docs/pruebas_chat/ronda3_estmat_2026-12-05.md`.
+    """
+    sets_examen = [set(d["examen_por_id"]) for d in datos]
+    union_examen = set.union(*sets_examen) if any(sets_examen) else set()
+    n_union = len(union_examen)
+    n_comunes = len(comunes)
+    n_no_compartidos = max(0, n_union - n_comunes)
+    frac_no_comp = (n_no_compartidos / n_union) if n_union > 0 else 0.0
+
+    docs_todos = sorted({eid.partition(":")[0] for eid in union_examen if eid.partition(":")[0]})
+    docs_distintos: list[dict[str, Any]] = []
+    for doc_id in docs_todos:
+        por_corrida_ids = {
+            nom_c: sorted(eid for eid in d["examen_por_id"] if eid.partition(":")[0] == doc_id)
+            for nom_c, d in zip(nombres, datos, strict=True)
+        }
+        conjuntos = [set(lst) for lst in por_corrida_ids.values()]
+        if all(c == conjuntos[0] for c in conjuntos[1:]):
+            continue
+        faltan_en = [nom_c for nom_c, lst in por_corrida_ids.items() if not lst]
+        docs_distintos.append(
+            {
+                "documento": doc_id,
+                "motivo": "ausente_en_corrida" if faltan_en else "ids_distintos",
+                "conteo_por_corrida": {nom_c: len(lst) for nom_c, lst in por_corrida_ids.items()},
+                "faltan_en": faltan_en,
+            }
+        )
+
+    return {
+        "n_ids_examen_union": n_union,
+        "n_ids_examen_comunes": n_comunes,
+        "n_ids_examen_no_compartidos": n_no_compartidos,
+        "fraccion_no_compartidos": round(frac_no_comp, 4),
+        "umbral_fraccion": UMBRAL_NO_COMPARTIDOS_SEGMENTACION,
+        "causa_probable_bajo_alfa": frac_no_comp > UMBRAL_NO_COMPARTIDOS_SEGMENTACION,
+        "documentos_con_segmentacion_distinta": docs_distintos,
+    }
 
 
 def _resolver_rutas_trabajos(trabajos: Sequence[str | Path]) -> list[Path]:
@@ -331,6 +379,16 @@ def calcular_consenso(
         avisos.append(
             f"Hay IDs de examen no compartidos fuera de la intersección común: {no_compartidos}."
         )
+    segmentacion_examen = _analizar_segmentacion_examen(nombres, datos, comunes)
+    if segmentacion_examen["causa_probable_bajo_alfa"]:
+        docs_txt = ", ".join(
+            d["documento"] for d in segmentacion_examen["documentos_con_segmentacion_distinta"]
+        )
+        pct = 100.0 * float(segmentacion_examen["fraccion_no_compartidos"])
+        avisos.append(
+            f"El {pct:.1f} % de los IDs de examen no se comparten (> 20 %): la segmentación "
+            f"distinta es causa probable del bajo α (documentos: {docs_txt or 'ninguno'})."
+        )
     if len(comunes) < 2:
         avisos.append(
             f"Solo hay {len(comunes)} IDs de examen comunes entre corridas "
@@ -416,6 +474,7 @@ def calcular_consenso(
         "n_ids_examen_por_corrida": n_ex_por_corrida,
         "n_ids_examen_comunes": len(comunes),
         "ids_examen_comunes": comunes,
+        "segmentacion_examen": segmentacion_examen,
         "exploratorio": len(comunes) < 10,
         "esperadas_por_unidad": esperadas_out,
         "acuerdo_reciclaje": {
