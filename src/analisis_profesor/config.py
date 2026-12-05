@@ -46,6 +46,15 @@ PERFILES_RASGOS: dict[str, dict[str, tuple[float, int, int]]] = {
         "algoritmo": (0.8, 0, 2),
         "complejidad": (0.8, 0, 2),
     },
+    "fisica": {
+        "modelado_fisico": (0.8, 0, 2),
+        "analisis_dimensional": (0.8, 0, 2),
+    },
+    "ciencias": {
+        "modelado_experimental": (0.8, 0, 2),
+        "interpretacion_datos": (0.8, 0, 2),
+    },
+    "general": {},
 }
 
 # Rubrica usada en `legacy/estudio_parciales/nucleo/dificultad.py` (SD-II)

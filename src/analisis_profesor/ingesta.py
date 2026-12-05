@@ -57,8 +57,8 @@ _REGLAS_TIPO_NOMBRE: tuple[tuple[str, str, str | None], ...] = (
     ),
     (
         "tarea",
-        r"(?:^|[^a-z0-9])(tarea(?:s)?|problemario|practica(?:s)?|hoja|serie|ejercicios)"
-        r"(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
+        r"(?:^|[^a-z0-9])(tarea(?:s)?|problemario|practica(?:s)?|hoja|serie|ejercicios"
+        r"|taller(?:es)?|bloque(?:s)?)(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
         r"^t[1-9]\d*(?:[^a-z0-9]|$)",
     ),
     (
@@ -83,7 +83,7 @@ _REGLAS_TIPO_TEXTO: tuple[tuple[str, str], ...] = (
         r"(?:^|[^a-z0-9])(examen\s+(?:parcial|final)|(?:primer|segundo|tercer)\s+parcial"
         r"|pregunta\s+1)(?:[^a-z0-9]|$)",
     ),
-    ("tarea", r"(?:^|[^a-z0-9])(tarea\s+\d+|problemario)(?:[^a-z0-9]|$)"),
+    ("tarea", r"(?:^|[^a-z0-9])(tarea\s+\d+|problemario|taller\s+\d+|bloque\s+\d+)(?:[^a-z0-9]|$)"),
     ("clase", r"(?:^|[^a-z0-9])(clase\s+\d+|diapositiva)(?:[^a-z0-9]|$)"),
     ("notas", r"(?:^|[^a-z0-9])(apuntes|notas\s+de\s+clase)(?:[^a-z0-9]|$)"),
 )

@@ -482,6 +482,9 @@ Score = 10 · Σ peso·(x − base) / Σ peso·(máx − base).
 | `optimizacion` | `modelado` (plantear el modelo), `sensibilidad` | `scipy.optimize.linprog` y `minimize`, verificación de KKT |
 | `ecuaciones_diferenciales` | `no_hiperbolico` (0-1), `global` (0-1) | sympy (`dsolve`), integración numérica |
 | `computacional` | `algoritmo`, `complejidad` | ejecutar el código con casos de prueba |
+| `fisica` | `modelado_fisico`, `analisis_dimensional` | análisis dimensional, límites asintóticos, integración numérica / EDO (`verificadores`) |
+| `ciencias` | `modelado_experimental`, `interpretacion_datos` | conservación/estequiometría, balances, ajuste y chequeo numérico |
+| `general` | *(ninguno; solo rúbrica base)* | cálculo simbólico/numérico o verificación acorde al curso |
 
 ## Anexo B: Bloom revisado y Webb DOK (resumen operativo)
 

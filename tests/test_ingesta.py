@@ -153,6 +153,13 @@ def test_ingesta_rechaza_zip_slip(tmp_path: Path):
         ingestar(ruta_zip, "malo", raiz_trabajo=tmp_path / "trabajo")
 
 
+def test_adivinar_tipo_bloque_y_taller_como_tarea():
+    from analisis_profesor.ingesta import adivinar_tipo
+
+    assert adivinar_tipo("Bloque_3.pdf", "material", "Ejercicios del bloque 3") == "tarea"
+    assert adivinar_tipo("Taller_2_termodinamica.pdf", "curso", "Taller 2") == "tarea"
+
+
 def test_cli_ingesta_subcomando(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     ruta_zip = tmp_path / "mini.zip"
     with zipfile.ZipFile(ruta_zip, "w") as zf:

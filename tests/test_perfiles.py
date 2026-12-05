@@ -106,6 +106,12 @@ def test_perfil_probabilidad_estadistica_agrega_rasgos_y_plantilla_etiquetas(
             {"no_hiperbolico": (0.8, 0, 1), "global": (0.8, 0, 1)},
         ),
         ("computacional", {"algoritmo": (0.8, 0, 2), "complejidad": (0.8, 0, 2)}),
+        ("fisica", {"modelado_fisico": (0.8, 0, 2), "analisis_dimensional": (0.8, 0, 2)}),
+        (
+            "ciencias",
+            {"modelado_experimental": (0.8, 0, 2), "interpretacion_datos": (0.8, 0, 2)},
+        ),
+        ("general", {}),
     ],
 )
 def test_todos_los_perfiles_anexo_a(
@@ -341,3 +347,175 @@ def test_faltar_columna_base_o_rasgos_explicito_sigue_fallando(tmp_path: Path):
     )
     with pytest.raises(ValueError, match="soporte"):
         calcular_dificultad("explicito", raiz_trabajo=raiz2)
+
+
+def test_curso_fisica_desde_plantilla_hasta_ficha(tmp_path: Path):
+    from analisis_profesor.armado import armar_simulacros
+    from analisis_profesor.banco import EjercicioBanco, escribir_banco, verificar_banco
+    from analisis_profesor.ficha import generar_ficha_tecnica
+    from analisis_profesor.plan import calcular_plan
+    from analisis_profesor.similitud import calcular_similitud
+
+    raiz = tmp_path / "trabajo"
+    carpeta = raiz / "electromagnetismo"
+    carpeta.mkdir(parents=True)
+    plantilla_txt = (RAIZ / "materias" / "_plantilla" / "materia.toml").read_text(encoding="utf-8")
+    toml_txt = (
+        plantilla_txt.replace('id = "plantilla"', 'id = "electromagnetismo"')
+        .replace('nombre = "Nombre de la materia"', 'nombre = "Electromagnetismo"')
+        .replace('perfil = "general"', 'perfil = "fisica"')
+        .replace("molde = []", 'molde = ["P1_2025", "P1_2026"]')
+        .replace('preguntas = { "4" = 1.0 }', 'preguntas = { "3" = 1.0 }')
+        .replace(
+            "\n[arquetipos]\n",
+            "\n[arquetipos]\n"
+            'A = ["Ley de Gauss y simetrías", 25]\n'
+            'B = ["Potencial y ecuación de Laplace", 30]\n'
+            'C = ["Campos en dieléctricos", 25]\n'
+            'D = ["Magnetostática y ley de Biot-Savart", 25]\n'
+            'E = ["Inducción de Faraday y energía magnética", 30]\n',
+        )
+        .replace(
+            "\n[unidades]\n",
+            '\n[unidades]\nelectrostatica = ["A", "B"]\nmedios_y_magnetismo = ["C", "D", "E"]\n',
+        )
+    )
+    (carpeta / "materia.toml").write_text(toml_txt, encoding="utf-8")
+
+    items = [
+        Item(
+            id="Taller_1:1",
+            documento_id="Taller_1",
+            tipo_doc="tarea",
+            numero="1",
+            texto="Calcular campo eléctrico con simetría esférica por ley de Gauss.",
+        ),
+        Item(
+            id="Taller_1:2",
+            documento_id="Taller_1",
+            tipo_doc="tarea",
+            numero="2",
+            texto="Resolver potencial en frontera esférica por Laplace.",
+        ),
+        Item(
+            id="Taller_1:3",
+            documento_id="Taller_1",
+            tipo_doc="tarea",
+            numero="3",
+            texto="Polarización y vector desplazamiento en capacitor con dieléctrico.",
+        ),
+        Item(
+            id="P1_2025:Q1",
+            documento_id="P1_2025",
+            tipo_doc="examen",
+            numero="1",
+            texto="Campo eléctrico simetría cilíndrica por ley de Gauss.",
+            puntos_max=30.0,
+        ),
+        Item(
+            id="P1_2025:Q2",
+            documento_id="P1_2025",
+            tipo_doc="examen",
+            numero="2",
+            texto="Potencial eléctrico por ecuación de Laplace.",
+            puntos_max=40.0,
+        ),
+        Item(
+            id="P1_2025:Q3",
+            documento_id="P1_2025",
+            tipo_doc="examen",
+            numero="3",
+            texto="Desplazamiento eléctrico en medio dieléctrico.",
+            puntos_max=30.0,
+        ),
+        Item(
+            id="P1_2026:Q1",
+            documento_id="P1_2026",
+            tipo_doc="examen",
+            numero="1",
+            texto="Campo con simetría esférica por ley de Gauss.",
+            puntos_max=35.0,
+        ),
+        Item(
+            id="P1_2026:Q2",
+            documento_id="P1_2026",
+            tipo_doc="examen",
+            numero="2",
+            texto="Solución de Laplace con simetría axial.",
+            puntos_max=35.0,
+        ),
+        Item(
+            id="P1_2026:Q3",
+            documento_id="P1_2026",
+            tipo_doc="examen",
+            numero="3",
+            texto="Dieléctrico lineal entre placas paralelas.",
+            puntos_max=30.0,
+        ),
+    ]
+    escribir_jsonl(carpeta / "03_items.jsonl", items)
+    generar_plantilla_etiquetas("electromagnetismo", raiz_trabajo=raiz)
+
+    cfg = leer_config_materia(carpeta)
+    rasgos_base = {r: base for r, (_w, base, _mx) in cfg["rasgos"].items()}
+    assert {"modelado_fisico", "analisis_dimensional"} <= set(rasgos_base)
+
+    arq_map = {"1": ("A", "Taller_1:1"), "2": ("B", "Taller_1:2"), "3": ("C", "Taller_1:3")}
+    etiquetas: list[Etiqueta] = []
+    for idx_it, it in enumerate(items):
+        num = it.numero
+        arq, fuente = arq_map[num]
+        if it.documento_id == "P1_2026" and idx_it % 2 == 1:
+            arq = "D" if num == "2" else "E"
+        niv = "adaptación" if it.tipo_doc == "examen" else None
+        rasgos = {**rasgos_base, "modelado_fisico": 1, "analisis_dimensional": 1}
+        etiquetas.append(
+            Etiqueta(
+                item_id=it.id,
+                arquetipo=arq,
+                fuente=fuente if it.tipo_doc == "examen" else "ninguna",
+                nivel=niv,
+                rasgos=rasgos,
+                puntos=it.puntos_max,
+            )
+        )
+    escribir_etiquetas(carpeta / "05_etiquetas.csv", etiquetas, cfg["rasgos"])
+    calcular_similitud("electromagnetismo", raiz_trabajo=raiz)
+    calcular_dificultad("electromagnetismo", raiz_trabajo=raiz, semilla=2026)
+    calcular_modelo(
+        "electromagnetismo",
+        raiz_trabajo=raiz,
+        semilla=2026,
+        n_simulaciones=400,
+        n_rejilla=40,
+        n_sorteos=5,
+    )
+
+    banco_ejs = []
+    for k in ("A", "B", "C", "D", "E"):
+        for rep in (1, 2):
+            banco_ejs.append(
+                EjercicioBanco(
+                    id=f"FIS-{k}-{rep}",
+                    arquetipo=k,
+                    nivel="adaptación",
+                    familia=f"fis-{k}-{rep}",
+                    rasgos={**rasgos_base, "modelado_fisico": 1, "analisis_dimensional": 1},
+                    enunciado=f"Problema físico {k} {rep}.",
+                    solucion=f"Desarrollo físico {k} {rep}.",
+                    verificacion="assert True",
+                )
+            )
+    escribir_banco(banco_ejs, carpeta / "08_banco.md")
+    verificar_banco("electromagnetismo", raiz_trabajo=raiz, timeout_s=10.0)
+    sims = armar_simulacros(
+        "electromagnetismo", raiz_trabajo=raiz, n_simulacros=5, semilla=2026, compilar_pdf=False
+    )
+    for ex in sims["examenes"]:
+        assert ex["puntos_total"] == 100.0
+        for q in ex["preguntas"]:
+            assert float(q["puntos"]).is_integer()
+            assert int(round(q["puntos"])) % 5 == 0
+    calcular_plan("electromagnetismo", raiz_trabajo=raiz)
+    ruta_ficha = generar_ficha_tecnica("electromagnetismo", raiz_trabajo=raiz)
+    assert "Electromagnetismo" in ruta_ficha.read_text(encoding="utf-8")
