@@ -931,6 +931,8 @@ def derivar_puntos_molde(
             "por_arquetipo": {},
             "n_examenes_con_puntos": 0,
             "n_preguntas_con_puntos": 0,
+            "todos_enteros": None,
+            "todos_multiplos_5": None,
         }
     items_por_id = {it.id: it for it in items}
     k_set = set(arquetipos_validos)
@@ -940,6 +942,7 @@ def derivar_puntos_molde(
     con_puntos_doc: Counter[str] = Counter()
     suma_doc: dict[str, float] = {}
     por_arq: dict[str, list[float]] = {}
+    valores_crudos: list[float] = []
     n_preguntas_con_puntos = 0
 
     vistos: set[str] = set()
@@ -957,6 +960,7 @@ def derivar_puntos_molde(
         if it is None or it.puntos_max is None or it.puntos_max <= 0:
             continue
         pts = float(it.puntos_max)
+        valores_crudos.append(pts)
         con_puntos_doc[doc_id] += 1
         suma_doc[doc_id] = suma_doc.get(doc_id, 0.0) + pts
         n_preguntas_con_puntos += 1
@@ -969,11 +973,21 @@ def derivar_puntos_molde(
     por_arquetipo = {
         k: round(float(statistics.median(vals)), 4) for k, vals in sorted(por_arq.items())
     }
+    todos_enteros = (
+        all(abs(v - round(v)) <= 1e-6 for v in valores_crudos) if valores_crudos else None
+    )
+    todos_multiplos_5 = (
+        all(abs(v / 5.0 - round(v / 5.0)) <= 1e-6 for v in valores_crudos)
+        if valores_crudos
+        else None
+    )
     return {
         "total": total,
         "por_arquetipo": por_arquetipo,
         "n_examenes_con_puntos": len(suma_doc),
         "n_preguntas_con_puntos": n_preguntas_con_puntos,
+        "todos_enteros": todos_enteros,
+        "todos_multiplos_5": todos_multiplos_5,
     }
 
 

@@ -221,3 +221,101 @@ def test_puntos_sd2_4x25_y_estmat_T20_total_100(tmp_path: Path):
 
     md_sim = (raiz_est / "estmat" / "entregables" / "SIMULACROS.md").read_text(encoding="utf-8")
     assert "(20 puntos)" in md_sim
+
+
+def test_r32_mayor_residuo_y_multiplos_de_5_y_enteros(tmp_path: Path):
+    from analisis_profesor.armado import asignar_puntos_examen
+
+    # 1. Paso=1 (enteros) por método del mayor residuo conserva total
+    pts_int = asignar_puntos_examen(
+        ["A", "B", "C", "D"],
+        mediana_por_arquetipo={"A": 10.0, "B": 30.0},
+        total_molde=100.0,
+        paso=1.0,
+    )
+    assert pts_int == [13.0, 37.0, 25.0, 25.0]
+    assert sum(pts_int) == 100.0
+
+    # 2. Paso=5 (múltiplos de 5): 80 repartidos proporcionalmente a [30, 15, 15, 10]
+    #    crudos = [34.2857, 17.1429, 17.1429, 11.4286] -> [35, 20, 15, 10]
+    pts_m5 = asignar_puntos_examen(
+        ["T", "E", "A", "H", "K"],
+        restricciones_puntos={"T": 20.0},
+        mediana_por_arquetipo={"E": 30.0, "A": 15.0, "H": 15.0, "K": 10.0},
+        total_molde=100.0,
+        paso=5.0,
+    )
+    assert pts_m5 == [20.0, 35.0, 20.0, 15.0, 10.0]
+    assert sum(pts_m5) == 100.0
+
+    # 3. Armado de estmat con proporciones no exactas (antes daba decimales tipo 34.29, 17.14)
+    est_toml = (RAIZ / "materias" / "estmat" / "materia.toml").read_text(encoding="utf-8")
+    arqs_est = ["T", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"]
+    moldes_m5 = {
+        "P1_2022": [("T", 20.0), ("A", 15.0), ("B", 20.0), ("C", 25.0), ("D", 20.0)],
+        "P1_2023": [("T", 20.0), ("A", 15.0), ("E", 30.0), ("H", 15.0), ("F", 20.0)],
+        "P1_2025": [("T", 20.0), ("C", 25.0), ("D", 20.0), ("I", 20.0), ("G", 15.0)],
+        "P1_2026": [("T", 20.0), ("E", 30.0), ("J", 25.0), ("F", 25.0)],
+        "P2_2025": [("T", 20.0), ("G", 15.0), ("H", 15.0), ("I", 25.0), ("A", 25.0)],
+        "P2_2026": [("T", 20.0), ("E", 30.0), ("J", 25.0), ("H", 15.0), ("B", 10.0)],
+        "Final_2023": [
+            ("T", 20.0),
+            ("A", 15.0),
+            ("E", 25.0),
+            ("G", 15.0),
+            ("H", 15.0),
+            ("K", 10.0),
+        ],
+    }
+    raiz_est = _armar_curso_con_puntos(tmp_path, "estmat_m5", est_toml, moldes_m5, arqs_est)
+    calcular_dificultad("estmat_m5", raiz_trabajo=raiz_est, semilla=2026)
+    mod = calcular_modelo(
+        "estmat_m5",
+        raiz_trabajo=raiz_est,
+        semilla=2026,
+        n_simulaciones=500,
+        n_rejilla=50,
+        n_sorteos=5,
+    )
+    assert mod["parametros_derivados"]["puntos_molde"]["todos_enteros"] is True
+    assert mod["parametros_derivados"]["puntos_molde"]["todos_multiplos_5"] is True
+    verificar_banco("estmat_m5", raiz_trabajo=raiz_est, timeout_s=10.0)
+    sim_m5 = armar_simulacros(
+        "estmat_m5", raiz_trabajo=raiz_est, n_simulacros=5, semilla=2026, compilar_pdf=False
+    )
+    for ex in sim_m5["examenes"]:
+        assert ex["puntos_total"] == 100.0
+        assert [q["puntos"] for q in ex["preguntas"] if q["arq"] == "T"] == [20.0]
+        for q in ex["preguntas"]:
+            assert float(q["puntos"]).is_integer()
+            assert int(round(q["puntos"])) % 5 == 0
+
+    # 4. Molde con enteros no múltiplos de 5 -> reparte enteros (sin decimales), total=100, T=20
+    moldes_int = {
+        "P1_2022": [("T", 20.0), ("A", 18.0), ("B", 22.0), ("C", 23.0), ("D", 17.0)],
+        "P1_2023": [("T", 20.0), ("E", 27.0), ("F", 18.0), ("G", 19.0), ("H", 16.0)],
+    }
+    est_int_toml = est_toml.replace(
+        '["Final_2023", "P1_2022", "P1_2023", "P1_2025", "P1_2026", "P2_2025", "P2_2026"]',
+        '["P1_2022", "P1_2023"]',
+    )
+    raiz_int = _armar_curso_con_puntos(tmp_path, "estmat_int", est_int_toml, moldes_int, arqs_est)
+    calcular_dificultad("estmat_int", raiz_trabajo=raiz_int, semilla=2026)
+    mod_int = calcular_modelo(
+        "estmat_int",
+        raiz_trabajo=raiz_int,
+        semilla=2026,
+        n_simulaciones=500,
+        n_rejilla=50,
+        n_sorteos=5,
+    )
+    assert mod_int["parametros_derivados"]["puntos_molde"]["todos_enteros"] is True
+    assert mod_int["parametros_derivados"]["puntos_molde"]["todos_multiplos_5"] is False
+    verificar_banco("estmat_int", raiz_trabajo=raiz_int, timeout_s=10.0)
+    sim_int = armar_simulacros(
+        "estmat_int", raiz_trabajo=raiz_int, n_simulacros=5, semilla=2026, compilar_pdf=False
+    )
+    for ex in sim_int["examenes"]:
+        assert ex["puntos_total"] == 100.0
+        assert [q["puntos"] for q in ex["preguntas"] if q["arq"] == "T"] == [20.0]
+        assert all(float(q["puntos"]).is_integer() for q in ex["preguntas"])

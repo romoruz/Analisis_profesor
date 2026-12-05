@@ -330,7 +330,7 @@ Ver `docs/pruebas_chat/ronda3_estmat_2026-12-05.md`. G.11 queda cumplida con esa
 
       *Acepta:* los 3 casos de la bitácora pasan como correctos y los dos binomiales del fixture
       siguen marcados incorrectos.
-- [ ] R3.2 **Puntos redondos:** el armado reparte puntos enteros (múltiplos de 5 si todos los
+- [x] R3.2 **Puntos redondos:** el armado reparte puntos enteros (múltiplos de 5 si todos los
       puntos del molde lo son) con el método del mayor residuo, conservando el total y los
       `restricciones.puntos`.
       *Acepta:* ningún simulacro de estmat tiene puntos con decimales; el total es 100 y T = 20.

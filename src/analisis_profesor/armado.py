@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 import random
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -56,6 +57,76 @@ def _cargar_verificacion(
     return verificar_banco(materia, raiz_trabajo=raiz_trabajo)
 
 
+def _repartir_mayor_residuo(crudos: Sequence[float], resto: float, paso: float) -> list[float]:
+    """Reparte `resto` en múltiplos de `paso` mediante el método del mayor residuo (Hamilton, 1792).
+
+    Conserva exactamente la suma objetivo dentro de múltiplos de `paso` cuando `resto` es
+    múltiplo exacto de `paso`.
+    """
+    n_libres = len(crudos)
+    if n_libres == 0:
+        return []
+    if resto <= 0.0:
+        return [0.0] * n_libres
+    k_total = int(round(resto / paso))
+    unidades = [max(0.0, float(v)) / paso for v in crudos]
+    bases = [math.floor(u + 1e-12) for u in unidades]
+    residuos = [max(0.0, u - b) for u, b in zip(unidades, bases, strict=True)]
+    faltan = k_total - sum(bases)
+    if faltan > 0:
+        orden = sorted(range(n_libres), key=lambda i: (-residuos[i], i))
+        for j in range(faltan):
+            bases[orden[j % n_libres]] += 1
+    while sum(bases) > k_total and any(b > 0 for b in bases):
+        candidatos = [i for i, b in enumerate(bases) if b > 0]
+        idx_min = min(candidatos, key=lambda i: (residuos[i], -i))
+        bases[idx_min] -= 1
+    return [round(b * paso, 2) for b in bases]
+
+
+def detectar_paso_puntos(
+    total_molde: float | None,
+    *,
+    puntos_molde: Mapping[str, object] | None = None,
+    puntos_formato: Sequence[float] = (),
+    restricciones_puntos: Mapping[str, float] | None = None,
+) -> float | None:
+    """Determina si el armado redondea a enteros (`1.0`), múltiplos de 5 (`5.0`) o decimales."""
+    rest = {str(k): float(v) for k, v in (restricciones_puntos or {}).items()}
+    if any(abs(float(x) - round(float(x))) > 1e-6 for x in puntos_formato):
+        return None
+    if any(abs(v - round(v)) > 1e-6 for v in rest.values()):
+        return None
+    pm = puntos_molde or {}
+    todos_enteros = pm.get("todos_enteros")
+    if todos_enteros is False:
+        return None
+    med_raw = pm.get("por_arquetipo")
+    med_vals = [float(v) for v in med_raw.values()] if isinstance(med_raw, Mapping) else []
+    if todos_enteros is None and any(abs(v - round(v)) > 1e-6 for v in med_vals):
+        return None
+
+    if total_molde is not None and total_molde > 0:
+        total_obj = float(total_molde)
+    elif puntos_formato:
+        total_obj = float(sum(puntos_formato))
+    elif rest:
+        total_obj = 100.0 if max(rest.values()) > 10.0 else 10.0
+    else:
+        return None
+
+    if abs(total_obj - round(total_obj)) > 1e-6:
+        return None
+    if todos_enteros is None and total_obj < 20.0:
+        return None
+
+    rest_mult5 = all(abs(v / 5.0 - round(v / 5.0)) <= 1e-6 for v in rest.values())
+    total_mult5 = abs(total_obj / 5.0 - round(total_obj / 5.0)) <= 1e-6
+    if pm.get("todos_multiplos_5") is True and rest_mult5 and total_mult5:
+        return 5.0
+    return 1.0
+
+
 def asignar_puntos_examen(
     arquetipos: Sequence[str],
     *,
@@ -63,8 +134,13 @@ def asignar_puntos_examen(
     puntos_formato: Sequence[float] = (),
     mediana_por_arquetipo: Mapping[str, float] | None = None,
     total_molde: float | None = None,
+    paso: float | None = None,
 ) -> list[float]:
-    """Asigna puntos por pregunta respetando restricciones, medianas de molde y reparto igual."""
+    """Asigna puntos respetando restricciones, medianas y opcionalmente mayor residuo (`paso`).
+
+    Cuando `paso` es `1.0` o `5.0`, redondea los huecos libres con el método del mayor residuo
+    (Hamilton, 1792) conservando el total objetivo y `restricciones_puntos`.
+    """
     n = len(arquetipos)
     if n == 0:
         return []
@@ -104,7 +180,28 @@ def asignar_puntos_examen(
         else [0.0] * len(libres)
     )
 
+    paso_ef = paso
+    if (
+        paso_ef is not None
+        and paso_ef > 0
+        and (
+            abs(resto / paso_ef - round(resto / paso_ef)) > 1e-6
+            or resto + 1e-6 < paso_ef * len(libres)
+        )
+    ):
+        paso_ef = (
+            1.0
+            if abs(resto - round(resto)) <= 1e-6 and resto + 1e-6 >= len(libres)
+            else None
+        )
+
     pts_red = [round(v, 2) for v in pts]
+    if paso_ef is not None and paso_ef > 0:
+        asignados = _repartir_mayor_residuo(crudos, resto, paso_ef)
+        for idx_l, val_r in zip(libres, asignados, strict=True):
+            pts_red[idx_l] = val_r
+        return pts_red
+
     asignados_libres = [round(val, 2) for val in crudos[:-1]]
     for idx_l, val_r in zip(libres[:-1], asignados_libres, strict=True):
         pts_red[idx_l] = val_r
@@ -262,6 +359,12 @@ def armar_simulacros(
     total_molde = (
         float(puntos_total_cfg) if puntos_total_cfg is not None else puntos_molde.get("total")
     )
+    paso_puntos = detectar_paso_puntos(
+        total_molde,
+        puntos_molde=puntos_molde,
+        puntos_formato=puntos_cfg,
+        restricciones_puntos=rest_puntos,
+    )
     rng = _crear_rng_armado(semilla, usar_numpy=usar_numpy)
     usados: set[str] = set()
     familias: set[str] = set()
@@ -314,6 +417,7 @@ def armar_simulacros(
             puntos_formato=puntos_cfg,
             mediana_por_arquetipo=mediana_por_arq,
             total_molde=total_molde,
+            paso=paso_puntos,
         )
 
         preguntas_out: list[dict] = []
@@ -386,4 +490,4 @@ def armar_simulacros(
     return salida
 
 
-__all__ = ["armar_simulacros", "asignar_puntos_examen"]
+__all__ = ["armar_simulacros", "asignar_puntos_examen", "detectar_paso_puntos"]
