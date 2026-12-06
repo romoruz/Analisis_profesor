@@ -345,23 +345,109 @@ def test_fisica_dimensiones_homogeneidad():
 
 
 def test_verificadores_puros_en_python_aislado():
-    """Portabilidad U.5: finanzas, actuaría y física funcionan con `python3 -I` sin librerías."""
+    """Portabilidad U.5: finanzas, actuaría y física funcionan con `python3 -I -S` sin numpy."""
     raiz_repo = Path(__file__).resolve().parents[1]
     codigo = (
         "import sys; sys.path.insert(0, 'src'); "
-        "from analisis_profesor.verificadores import "
-        "anualidad, tasa_equivalente, esperanza_vida, anualidad_vida, dimensiones, cerca; "
-        "assert cerca(anualidad(10, 0.05), 7.7217, 1e-4); "
-        "assert cerca(anualidad(10, 0.05, anticipada=True), 8.1078, 1e-4); "
-        "assert cerca(tasa_equivalente(0.06, de='efectiva', a='nominal', m=12), 0.058411, 1e-6); "
-        "assert dimensiones('F = m * a') is True; "
-        "assert dimensiones('E = m * v') is False"
+        "import analisis_profesor.verificadores as v; "
+        "assert v.np is None; "
+        "assert v.cerca(v.anualidad(10, 0.05), 7.7217, 1e-4); "
+        "assert v.cerca(v.anualidad(10, 0.05, anticipada=True), 8.1078, 1e-4); "
+        "assert v.cerca(v.tasa_equivalente(0.06, de='efectiva', a='nominal', m=12), "
+        "0.058411, 1e-6); "
+        "assert v.dimensiones('F = m * a') is True; "
+        "assert v.dimensiones('E = m * v') is False"
     )
     proc = subprocess.run(
-        [sys.executable, "-I", "-c", codigo],
+        [sys.executable, "-I", "-S", "-c", codigo],
         cwd=raiz_repo,
         capture_output=True,
         text=True,
         check=False,
     )
     assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
+def test_casos_borde_u5_economia_algebra_fisica_finanzas():
+    """No-regresión de los casos borde auditados en U.5."""
+    from analisis_profesor.verificadores import (
+        cerca,
+        dimensiones,
+        es_definida_positiva,
+        esperanza_vida,
+        optimo_restringido,
+        tasa_equivalente,
+        valor_presente,
+        verifica_kkt,
+    )
+
+    # 1. Solución de esquina con bounds activos: max 2x + 5y s.a. x + y = 10, x,y >= 0
+    # Óptimo: x*=0, y*=10, lambda*=5 (cota x>=0 activa con multiplicador 3)
+    res_esq = optimo_restringido(
+        lambda v: 2.0 * v[0] + 5.0 * v[1],
+        [5.0, 5.0],
+        igualdades=[lambda v: v[0] + v[1] - 10.0],
+        maximizar=True,
+        bounds=[(0.0, None), (0.0, None)],
+    )
+    assert cerca(res_esq["x"], [0.0, 10.0], 1e-4)
+    assert cerca(res_esq["lambda_eq"], [5.0], 1e-4)
+    assert verifica_kkt(
+        lambda v: 2.0 * v[0] + 5.0 * v[1],
+        res_esq["x"],
+        igualdades=[lambda v: v[0] + v[1] - 10.0],
+        lambda_eq=res_esq["lambda_eq"],
+        bounds=[(0.0, None), (0.0, None)],
+        maximizar=True,
+    )
+
+    # Gradiente en borde de dominio sqrt(x) con x >= 0 no falla
+    res_sqrt = optimo_restringido(
+        lambda v: math.sqrt(v[0]) + v[1],
+        [1.0, 1.0],
+        bounds=[(0.0, None), (0.0, None)],
+    )
+    assert cerca(res_sqrt["x"], [0.0, 0.0], 1e-4)
+
+    # 2. Restricciones activas redundantes: min 10x + y s.a. -x<=0, -y<=0, 2x-y<=0 -> mu >= 0
+    g1 = lambda v: -v[0]  # noqa: E731
+    g2 = lambda v: -v[1]  # noqa: E731
+    g3 = lambda v: 2.0 * v[0] - v[1]  # noqa: E731
+    res_deg = optimo_restringido(
+        lambda v: 10.0 * v[0] + v[1],
+        [1.0, 2.0],
+        desigualdades=[g1, g2, g3],
+    )
+    assert cerca(res_deg["x"], [0.0, 0.0], 1e-4)
+    assert all(m >= -1e-6 for m in res_deg["mu_ineq"])
+    assert verifica_kkt(lambda v: 10.0 * v[0] + v[1], [0.0, 0.0], desigualdades=[g1, g2, g3])
+    # lambda_eq provisto parcialmente ([]) con mu_ineq=None también funciona
+    assert verifica_kkt(
+        lambda v: 10.0 * v[0] + v[1], [0.0, 0.0], desigualdades=[g1, g2, g3], lambda_eq=[]
+    )
+
+    # 3. Álgebra lineal: no simétrica con gran escala y semidefinida singular
+    assert es_definida_positiva([[2.0, 1.0], [1.000009, 2.0]], tol=1e-12) is False
+    assert es_definida_positiva([[2e6, 1e6], [1e6 - 5.0, 2e6]]) is False
+    rng = np.random.default_rng(0)
+    b_mat = rng.normal(size=(6, 5)) * 1e3
+    s_sing = 0.5 * (b_mat @ b_mat.T + (b_mat @ b_mat.T).T)
+    assert es_definida_positiva(s_sing) is False
+    with pytest.raises(ValueError):
+        es_definida_positiva([[1.0, 0.0], [0.0, 1.0]], tol=-1.0)
+
+    # 4. Física: exponentes fraccionarios, sqrt, pi y rechazo de bool
+    assert dimensiones("T = 2 * pi * (l / g)^(1/2)") is True
+    assert dimensiones("T = 2 * pi * sqrt(l / g)") is True
+    with pytest.raises(ValueError):
+        dimensiones("m ** True")
+
+    # 5. Finanzas/actuaría: ndarray y validación de m/tiempos/bool
+    assert cerca(valor_presente(np.array([100.0, 100.0]), 0.1), 100 / 1.1 + 100 / 1.21, 1e-8)
+    assert cerca(esperanza_vida(np.array([1000.0, 900.0, 0.0]), 0), 0.9, 1e-10)
+    with pytest.raises(ValueError):
+        valor_presente([], 0.05, tiempos=[1.0])
+    with pytest.raises(ValueError):
+        tasa_equivalente(0.06, m=2.5)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        tasa_equivalente(0.06, m=True)  # type: ignore[arg-type]
