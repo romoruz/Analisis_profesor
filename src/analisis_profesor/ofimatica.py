@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,6 +16,7 @@ _NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _NS_M = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 _NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_NS_MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 
 _TAG_A_P = f"{{{_NS_A}}}p"
 _TAG_A_T = f"{{{_NS_A}}}t"
@@ -23,6 +26,7 @@ _TAG_W_T = f"{{{_NS_W}}}t"
 _TAG_W_TAB = f"{{{_NS_W}}}tab"
 _TAG_W_BR = f"{{{_NS_W}}}br"
 _TAG_M_T = f"{{{_NS_M}}}t"
+_TAG_MC_FALLBACK = f"{{{_NS_MC}}}Fallback"
 _ATTR_R_ID = f"{{{_NS_R}}}id"
 
 _RE_SLIDE = re.compile(r"^ppt/slides/slide(\d+)\.xml$")
@@ -50,6 +54,42 @@ def _col_a_indice(ref: str) -> int | None:
     return idx - 1
 
 
+def _iterar_parrafos(elem: ET.Element, tag_p: str) -> Iterator[ET.Element]:
+    """Recorre párrafos `tag_p` ignorando ramas `<mc:Fallback>`."""
+    if elem.tag == _TAG_MC_FALLBACK:
+        return
+    if elem.tag == tag_p:
+        yield elem
+    for hijo in elem:
+        yield from _iterar_parrafos(hijo, tag_p)
+
+
+def _texto_parrafo(
+    parrafo: ET.Element,
+    tag_p: str,
+    tags_t: tuple[str, ...],
+    tag_br: str,
+    tag_tab: str | None = None,
+) -> str:
+    """Extrae texto directo de un párrafo sin entrar en `<mc:Fallback>` ni párrafos anidados."""
+    partes: list[str] = []
+
+    def _rec(nodo: ET.Element) -> None:
+        for hijo in nodo:
+            if hijo.tag in (_TAG_MC_FALLBACK, tag_p):
+                continue
+            if hijo.tag in tags_t and hijo.text:
+                partes.append(hijo.text)
+            elif hijo.tag == tag_br:
+                partes.append("\n")
+            elif tag_tab is not None and hijo.tag == tag_tab:
+                partes.append("\t")
+            _rec(hijo)
+
+    _rec(parrafo)
+    return "".join(partes).strip()
+
+
 def extraer_pptx(ruta: Path) -> str:
     """Extrae texto por diapositiva desde `ppt/slides/slide*.xml`."""
     with zipfile.ZipFile(ruta) as zf:
@@ -66,14 +106,8 @@ def extraer_pptx(ruta: Path) -> str:
         for num, nombre in slides:
             raiz = ET.fromstring(zf.read(nombre))
             lineas: list[str] = []
-            for parrafo in raiz.iter(_TAG_A_P):
-                partes: list[str] = []
-                for elem in parrafo.iter():
-                    if elem.tag in (_TAG_A_T, _TAG_M_T) and elem.text:
-                        partes.append(elem.text)
-                    elif elem.tag == _TAG_A_BR:
-                        partes.append("\n")
-                linea = "".join(partes).strip()
+            for parrafo in _iterar_parrafos(raiz, _TAG_A_P):
+                linea = _texto_parrafo(parrafo, _TAG_A_P, (_TAG_A_T, _TAG_M_T), _TAG_A_BR)
                 if linea:
                     lineas.append(linea)
             if lineas:
@@ -86,16 +120,8 @@ def extraer_docx(ruta: Path) -> str:
     with zipfile.ZipFile(ruta) as zf:
         raiz = ET.fromstring(zf.read("word/document.xml"))
     parrafos: list[str] = []
-    for parrafo in raiz.iter(_TAG_W_P):
-        partes: list[str] = []
-        for elem in parrafo.iter():
-            if elem.tag in (_TAG_W_T, _TAG_M_T) and elem.text:
-                partes.append(elem.text)
-            elif elem.tag == _TAG_W_TAB:
-                partes.append("\t")
-            elif elem.tag == _TAG_W_BR:
-                partes.append("\n")
-        linea = "".join(partes).strip()
+    for parrafo in _iterar_parrafos(raiz, _TAG_W_P):
+        linea = _texto_parrafo(parrafo, _TAG_W_P, (_TAG_W_T, _TAG_M_T), _TAG_W_BR, _TAG_W_TAB)
         if linea:
             parrafos.append(linea)
     return "\n\n".join(parrafos)
@@ -103,7 +129,7 @@ def extraer_docx(ruta: Path) -> str:
 
 def extraer_ipynb(ruta: Path) -> str:
     """Extrae celdas markdown, código y raw de un cuaderno Jupyter (`.ipynb`)."""
-    datos = json.loads(ruta.read_text(encoding="utf-8"))
+    datos = json.loads(ruta.read_text(encoding="utf-8-sig"))
     if not isinstance(datos, dict) or not isinstance(datos.get("cells"), list):
         raise ValueError("estructura .ipynb inválida (falta lista 'cells')")
     meta = datos.get("metadata") if isinstance(datos.get("metadata"), dict) else {}
@@ -116,8 +142,17 @@ def extraer_ipynb(ruta: Path) -> str:
         if not isinstance(celda, dict):
             continue
         tipo = celda.get("cell_type", "")
-        src = celda.get("source", "")
-        contenido = "".join(src) if isinstance(src, list) else str(src)
+        src = celda.get("source")
+        if src is None:
+            contenido = ""
+        elif isinstance(src, list):
+            if not all(isinstance(parte, str) for parte in src):
+                raise ValueError("celda .ipynb con 'source' no textual")
+            contenido = "".join(src)
+        elif isinstance(src, str):
+            contenido = src
+        else:
+            raise ValueError("celda .ipynb con tipo de 'source' inválido")
         contenido = contenido.strip()
         if not contenido:
             continue
@@ -143,21 +178,34 @@ def _leer_shared_strings(zf: zipfile.ZipFile) -> list[str]:
     return cadenas
 
 
-def _leer_mapa_rels(zf: zipfile.ZipFile) -> dict[str, str]:
+def _resolver_target_opc(target: str, nombres_zip: set[str]) -> str:
+    """Resuelve un atributo `Target` de `xl/_rels/workbook.xml.rels` según OPC."""
+    if target.startswith("/"):
+        return posixpath.normpath(target.lstrip("/"))
+    candidato = posixpath.normpath(posixpath.join("xl", target))
+    if candidato in nombres_zip:
+        return candidato
+    alterno = posixpath.normpath(target)
+    if alterno in nombres_zip:
+        return alterno
+    return candidato
+
+
+def _leer_mapa_rels(zf: zipfile.ZipFile, nombres_zip: set[str]) -> dict[str, str]:
     rels_path = "xl/_rels/workbook.xml.rels"
-    if rels_path not in zf.namelist():
+    if rels_path not in nombres_zip:
         return {}
     raiz = ET.fromstring(zf.read(rels_path))
     mapa: dict[str, str] = {}
     for rel in raiz:
         if _local(rel.tag) != "Relationship":
             continue
+        if rel.attrib.get("TargetMode", "").lower() == "external":
+            continue
         rid = rel.attrib.get("Id", "")
-        target = rel.attrib.get("Target", "").lstrip("/")
+        target = rel.attrib.get("Target", "")
         if rid and target:
-            if not target.startswith("xl/"):
-                target = f"xl/{target}"
-            mapa[rid] = target
+            mapa[rid] = _resolver_target_opc(target, nombres_zip)
     return mapa
 
 
@@ -173,9 +221,11 @@ def _valor_celda_xlsx(celda: ET.Element, shared: list[str]) -> str:
 
     if tipo == "s" and val:
         idx = int(val)
-        return shared[idx].strip() if 0 <= idx < len(shared) else val
-    if tipo == "b":
-        return "TRUE" if val == "1" else "FALSE"
+        if not (0 <= idx < len(shared)):
+            raise ValueError(f"índice sharedStrings fuera de rango: {idx}")
+        return shared[idx].strip()
+    if tipo == "b" and val:
+        return "TRUE" if val.lower() in ("1", "true") else "FALSE"
     if val:
         return val
     if form_el is not None and form_el.text:
@@ -186,8 +236,9 @@ def _valor_celda_xlsx(celda: ET.Element, shared: list[str]) -> str:
 def extraer_xlsx(ruta: Path) -> str:
     """Extrae nombres de hojas y valores de celdas como tabla de texto."""
     with zipfile.ZipFile(ruta) as zf:
+        nombres_zip = set(zf.namelist())
         wb = ET.fromstring(zf.read("xl/workbook.xml"))
-        rels = _leer_mapa_rels(zf)
+        rels = _leer_mapa_rels(zf, nombres_zip)
         shared = _leer_shared_strings(zf)
 
         hojas: list[tuple[str, str]] = []
@@ -203,10 +254,9 @@ def extraer_xlsx(ruta: Path) -> str:
             raise ValueError("sin hojas en xl/workbook.xml")
 
         bloques: list[str] = []
-        nombres_zip = set(zf.namelist())
         for nombre, destino in hojas:
             if destino not in nombres_zip:
-                continue
+                raise ValueError(f"hoja faltante en zip: {destino}")
             hoja_xml = ET.fromstring(zf.read(destino))
             filas_txt: list[str] = []
             for fila in hoja_xml.iter():
@@ -228,11 +278,8 @@ def extraer_xlsx(ruta: Path) -> str:
                     max_col = max(valores)
                     celdas_ord = [valores.get(c, "") for c in range(max_col + 1)]
                     filas_txt.append(" | ".join(celdas_ord))
-            cabecera = f"## Hoja: {nombre}"
             if filas_txt:
-                bloques.append(cabecera + "\n" + "\n".join(filas_txt))
-            else:
-                bloques.append(cabecera)
+                bloques.append(f"## Hoja: {nombre}\n" + "\n".join(filas_txt))
         return "\n\n".join(bloques)
 
 
@@ -250,13 +297,6 @@ def extraer_ofimatica(ruta: Path) -> TextoOfimatica:
     metodo, fn = extractores[ext]
     try:
         texto = fn(ruta)
-    except (
-        zipfile.BadZipFile,
-        ET.ParseError,
-        json.JSONDecodeError,
-        KeyError,
-        ValueError,
-        OSError,
-    ) as exc:
+    except Exception as exc:  # noqa: BLE001 - cualquier corrupción va a pendientes
         return TextoOfimatica(texto="", metodo="", error=str(exc) or exc.__class__.__name__)
     return TextoOfimatica(texto=texto, metodo=metodo)

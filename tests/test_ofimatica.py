@@ -225,3 +225,158 @@ def test_python_aislado_ingesta_office_sin_librerias(tmp_path: Path):
     assert (base / "02_texto" / "Homework1.md").is_file()
     assert (base / "02_texto" / "Lab2_notes.md").is_file()
     assert (base / "02_texto" / "Actuarial_notes.md").is_file()
+
+
+def test_ofimatica_casos_borde_ooxml_y_ipynb(tmp_path: Path):
+    """Cubre casos borde: slide10 orden numérico, AlternateContent, xlsx rels/inline/bool, BOM."""
+    from analisis_profesor.ofimatica import (
+        extraer_docx,
+        extraer_ipynb,
+        extraer_ofimatica,
+        extraer_pptx,
+        extraer_xlsx,
+    )
+
+    # 1. PPTX: slide2 antes que slide10 (orden numérico, no lexicográfico) + mc:Fallback ignorado
+    pptx = tmp_path / "orden.pptx"
+    s2 = (
+        '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'
+        ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+        ' xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+        "<p:cSld><p:spTree><p:sp><p:txBody>"
+        "<mc:AlternateContent>"
+        "<mc:Choice><a:p><a:r><a:t>Slide Dos</a:t></a:r></a:p></mc:Choice>"
+        "<mc:Fallback><a:p><a:r><a:t>Slide Dos</a:t></a:r></a:p></mc:Fallback>"
+        "</mc:AlternateContent>"
+        "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
+    )
+    s10 = (
+        '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'
+        ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        "<p:cSld><p:spTree><p:sp><p:txBody>"
+        "<a:p><a:r><a:t>Slide Diez</a:t></a:r></a:p>"
+        "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
+    )
+    with zipfile.ZipFile(pptx, "w") as zf:
+        zf.writestr("ppt/slides/slide10.xml", s10)
+        zf.writestr("ppt/slides/slide2.xml", s2)
+    txt_pptx = extraer_pptx(pptx)
+    assert txt_pptx.index("Diapositiva 2") < txt_pptx.index("Diapositiva 10")
+    assert txt_pptx.count("Slide Dos") == 1
+
+    # 2. DOCX: mc:AlternateContent + cuadro de texto anidado sin duplicación 4x
+    docx = tmp_path / "cuadro.docx"
+    doc_xml = (
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+        ' xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+        "<w:body><w:p><w:r><w:t>Antes</w:t></w:r>"
+        "<mc:AlternateContent>"
+        "<mc:Choice><w:txbxContent><w:p><w:r><w:t>Teorema 1</w:t></w:r></w:p>"
+        "</w:txbxContent></mc:Choice>"
+        "<mc:Fallback><w:txbxContent><w:p><w:r><w:t>Teorema 1</w:t></w:r></w:p>"
+        "</w:txbxContent></mc:Fallback>"
+        "</mc:AlternateContent></w:p></w:body></w:document>"
+    )
+    with zipfile.ZipFile(docx, "w") as zf:
+        zf.writestr("word/document.xml", doc_xml)
+    txt_docx = extraer_docx(docx)
+    assert txt_docx.count("Teorema 1") == 1
+    assert "Antes" in txt_docx
+
+    # 3. XLSX: rels relativos (../xl/...), sin sharedStrings, inlineStr, bool vacío/fórmula, huecos
+    xlsx = tmp_path / "borde.xlsx"
+    wb = (
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<sheets><sheet name="Datos" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    )
+    rels = (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Target="../xl/worksheets/sheet1.xml"/>'
+        "</Relationships>"
+    )
+    sheet = (
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+        '<row r="1">'
+        '<c r="A1" t="inlineStr"><is><t>a</t></is></c>'
+        '<c r="C1" t="inlineStr"><is><t>c</t></is></c>'
+        "</row>"
+        '<row r="2">'
+        '<c r="A2" t="b"><f>A1&gt;0</f></c>'
+        '<c r="B2" t="b"/>'
+        '<c r="C2" t="b"><v>1</v></c>'
+        "</row>"
+        "</sheetData></worksheet>"
+    )
+    with zipfile.ZipFile(xlsx, "w") as zf:
+        zf.writestr("xl/workbook.xml", wb)
+        zf.writestr("xl/_rels/workbook.xml.rels", rels)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet)
+    txt_xlsx = extraer_xlsx(xlsx)
+    assert "a |  | c" in txt_xlsx
+    assert "=A1>0 |  | TRUE" in txt_xlsx
+
+    # 4. XLSX con hoja faltante o índice sharedStrings fuera de rango -> error capturado
+    xlsx_bad = tmp_path / "bad_ref.xlsx"
+    sheet_bad = (
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+        '<row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData></worksheet>'
+    )
+    with zipfile.ZipFile(xlsx_bad, "w") as zf:
+        zf.writestr("xl/workbook.xml", wb)
+        zf.writestr("xl/_rels/workbook.xml.rels", rels)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_bad)
+    assert extraer_ofimatica(xlsx_bad).error != ""
+
+    # 5. IPYNB: UTF-8 BOM, source como str, source=None omitido, source=[123] -> error capturado
+    nb_bom = tmp_path / "bom.ipynb"
+    nb_data = {
+        "cells": [
+            {"cell_type": "markdown", "source": "Solo string"},
+            {"cell_type": "markdown", "source": None},
+        ]
+    }
+    nb_bom.write_bytes(b"\xef\xbb\xbf" + json.dumps(nb_data).encode("utf-8"))
+    txt_nb = extraer_ipynb(nb_bom)
+    assert txt_nb == "Solo string"
+    assert "None" not in txt_nb
+
+    nb_bad = tmp_path / "bad_src.ipynb"
+    nb_bad.write_text(json.dumps({"cells": [{"cell_type": "code", "source": [123]}]}), "utf-8")
+    assert extraer_ofimatica(nb_bad).error != ""
+
+
+def test_office_vacio_y_examen_van_a_pendientes(tmp_path: Path):
+    """Archivos válidos sin texto (.xlsx vacío) y exámenes .docx van a pendientes."""
+    xlsx_vacio = tmp_path / "vacio.xlsx"
+    wb = (
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<sheets><sheet name="Vacia" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    )
+    sheet_v = '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>'
+    with zipfile.ZipFile(xlsx_vacio, "w") as zf:
+        zf.writestr("xl/workbook.xml", wb)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_v)
+
+    examen_docx = tmp_path / "Midterm1_2024.docx"
+    _crear_docx(examen_docx)
+
+    ruta_zip = tmp_path / "mix.zip"
+    with zipfile.ZipFile(ruta_zip, "w") as zf:
+        zf.write(xlsx_vacio, arcname="Notas_vacias.xlsx")
+        zf.write(examen_docx, arcname="Midterm1_2024.docx")
+
+    raiz_trabajo = tmp_path / "trabajo"
+    docs = ingestar(ruta_zip, "mix", raiz_trabajo=raiz_trabajo)
+    por_id = {d.id: d for d in docs}
+    base = raiz_trabajo / "mix"
+
+    assert por_id["Notas_vacias"].necesita_transcripcion is True
+    assert "sin texto extraíble" in por_id["Notas_vacias"].notas
+    assert not (base / "02_texto" / "Notas_vacias.md").exists()
+
+    assert por_id["Midterm1_2024"].tipo == "examen"
+    assert por_id["Midterm1_2024"].necesita_transcripcion is True
+    assert (base / "02_texto" / "Midterm1_2024.md").is_file()
+
