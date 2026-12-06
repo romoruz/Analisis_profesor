@@ -209,13 +209,34 @@ def test_ingesta_zip_ingles_acepta_u1(tmp_path: Path, monkeypatch: pytest.Monkey
         ("Week2_Notes.pdf", "notas"),
         ("HW1_solutions.pdf", "pauta"),
         ("Exam1_answer_key.pdf", "pauta"),
+        ("Exam_answer_keys.pdf", "pauta"),
         ("Syllabus_Fall2024.pdf", "temario"),
+        # Casos de no-regresión (falsos positivos y prefijos/ceros iniciales)
+        ("Lecture05_hypothesis_test.pdf", "clase"),
+        ("Homework3_wald_test.pdf", "tarea"),
+        ("PS2_ratio_test.pdf", "tarea"),
+        ("Notes_convergence_tests.pdf", "notas"),
+        ("Clase_5_test_de_hipotesis.pdf", "clase"),
+        ("test_statistic_table.pdf", "otro"),
+        ("hw_policy.pdf", "otro"),
+        ("PS01.pdf", "tarea"),
+        ("PS_1.pdf", "tarea"),
+        ("PS-3.pdf", "tarea"),
+        ("MIT18_06_ps3.pdf", "tarea"),
     ],
 )
 def test_adivinar_tipo_palabras_ingles(nombre: str, esperado: str):
     from analisis_profesor.ingesta import adivinar_tipo
 
     assert adivinar_tipo(nombre) == esperado
+
+
+def test_adivinar_parcial_y_texto_pauta_ingles():
+    from analisis_profesor.ingesta import adivinar_parcial, adivinar_tipo
+
+    assert adivinar_parcial("Midterm01_2024.pdf") == "P1"
+    assert adivinar_tipo("doc.pdf", texto="Midterm 1 Solutions\nProblem 1...") == "pauta"
+    assert adivinar_tipo("doc.pdf", texto="Problem Set 3 Solutions\n...") == "pauta"
 
 
 def test_cli_ingesta_subcomando(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
