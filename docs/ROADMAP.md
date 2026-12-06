@@ -399,7 +399,7 @@ el criterio.
         `modelos_perdida`, `reservas`.
 
       Con sus anclas 0-2 escritas en el Anexo A.
-- [ ] U.5 **Verificadores por área** en `verificadores.py`, contra valores de libro citados en el
+- [x] U.5 **Verificadores por área** en `verificadores.py`, contra valores de libro citados en el
       docstring:
       - **finanzas y actuaría:** `valor_presente`, `anualidad` (vencida/anticipada, a_n e ä_n),
         `tasa_equivalente` (nominal/efectiva, i^(m)/d^(m)), `esperanza_vida` y `anualidad_vida` a
