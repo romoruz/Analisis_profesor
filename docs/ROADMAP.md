@@ -363,7 +363,7 @@ cita. Si un caso real contradice el criterio de aceptación, se reporta y se det
 el criterio.
 
 ### Lote U1: entrada de cualquier material
-- [ ] U.1 **Material en inglés y otros nombres.**
+- [x] U.1 **Material en inglés y otros nombres.**
       - `ingesta.py` reconoce midterm, final, exam, quiz, test, homework, assignment, problem set,
         pset, worksheet, lecture, slides, notes, recitation, solutions, answer key y syllabus.
       - `segmentacion.py` acepta como alias de encabezado `## Question N`, `## Problem N` y

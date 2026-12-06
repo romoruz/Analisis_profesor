@@ -160,6 +160,85 @@ def test_adivinar_tipo_bloque_y_taller_como_tarea():
     assert adivinar_tipo("Taller_2_termodinamica.pdf", "curso", "Taller 2") == "tarea"
 
 
+def test_ingesta_zip_ingles_acepta_u1(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Criterio Acepta U.1: zip con nombres en inglés da examen, pauta y clase."""
+    import analisis_profesor.ingesta as ing_mod
+    from analisis_profesor.pdf import TextoPDF
+
+    ruta_zip = tmp_path / "english_course.zip"
+    with zipfile.ZipFile(ruta_zip, "w") as zf:
+        zf.writestr("Midterm1_2024.pdf", b"%PDF-m1")
+        zf.writestr("PS3_solutions.pdf", b"%PDF-ps3sol")
+        zf.writestr("Lecture07_slides.pdf", b"%PDF-lec7")
+
+    monkeypatch.setattr(
+        ing_mod,
+        "extraer_pdf",
+        lambda _r: TextoPDF(["Neutral English course content. " * 15], "pymupdf"),
+    )
+
+    docs = ing_mod.ingestar(ruta_zip, "eng_u1", raiz_trabajo=tmp_path / "trabajo")
+    por_nombre = {Path(d.archivo).name: d for d in docs}
+
+    assert por_nombre["Midterm1_2024.pdf"].tipo == "examen"
+    assert por_nombre["Midterm1_2024.pdf"].parcial == "P1"
+    assert por_nombre["PS3_solutions.pdf"].tipo == "pauta"
+    assert por_nombre["Lecture07_slides.pdf"].tipo == "clase"
+
+
+@pytest.mark.parametrize(
+    ("nombre", "esperado"),
+    [
+        ("Midterm_2.pdf", "examen"),
+        ("Final_2024.pdf", "examen"),
+        ("Exam1.pdf", "examen"),
+        ("Quiz_3.pdf", "examen"),
+        ("Test2.pdf", "examen"),
+        ("Homework_4.pdf", "tarea"),
+        ("HW2.pdf", "tarea"),
+        ("Assignment_1.pdf", "tarea"),
+        ("Problem_Set_3.pdf", "tarea"),
+        ("ProblemSet2.pdf", "tarea"),
+        ("pset5.pdf", "tarea"),
+        ("PS4.pdf", "tarea"),
+        ("Worksheet_1.pdf", "tarea"),
+        ("Lecture_01.pdf", "clase"),
+        ("Slides_week3.pdf", "clase"),
+        ("Recitation_2.pdf", "clase"),
+        ("Course_notes.pdf", "notas"),
+        ("Week2_Notes.pdf", "notas"),
+        ("HW1_solutions.pdf", "pauta"),
+        ("Exam1_answer_key.pdf", "pauta"),
+        ("Exam_answer_keys.pdf", "pauta"),
+        ("Syllabus_Fall2024.pdf", "temario"),
+        # Casos de no-regresión (falsos positivos y prefijos/ceros iniciales)
+        ("Lecture05_hypothesis_test.pdf", "clase"),
+        ("Homework3_wald_test.pdf", "tarea"),
+        ("PS2_ratio_test.pdf", "tarea"),
+        ("Notes_convergence_tests.pdf", "notas"),
+        ("Clase_5_test_de_hipotesis.pdf", "clase"),
+        ("test_statistic_table.pdf", "otro"),
+        ("hw_policy.pdf", "otro"),
+        ("PS01.pdf", "tarea"),
+        ("PS_1.pdf", "tarea"),
+        ("PS-3.pdf", "tarea"),
+        ("MIT18_06_ps3.pdf", "tarea"),
+    ],
+)
+def test_adivinar_tipo_palabras_ingles(nombre: str, esperado: str):
+    from analisis_profesor.ingesta import adivinar_tipo
+
+    assert adivinar_tipo(nombre) == esperado
+
+
+def test_adivinar_parcial_y_texto_pauta_ingles():
+    from analisis_profesor.ingesta import adivinar_parcial, adivinar_tipo
+
+    assert adivinar_parcial("Midterm01_2024.pdf") == "P1"
+    assert adivinar_tipo("doc.pdf", texto="Midterm 1 Solutions\nProblem 1...") == "pauta"
+    assert adivinar_tipo("doc.pdf", texto="Problem Set 3 Solutions\n...") == "pauta"
+
+
 def test_cli_ingesta_subcomando(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     ruta_zip = tmp_path / "mini.zip"
     with zipfile.ZipFile(ruta_zip, "w") as zf:

@@ -40,8 +40,8 @@ MESES_ES = {
 _REGLAS_TIPO_NOMBRE: tuple[tuple[str, str, str | None], ...] = (
     (
         "pauta",
-        r"(?:^|[^a-z0-9])(pauta(?:s)?|solucion(?:es|ario)?|resuelto(?:s)?)"
-        r"(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
+        r"(?:^|[^a-z0-9])(pauta(?:s)?|solucion(?:es|ario)?|resuelto(?:s)?"
+        r"|solution(?:s)?|answer[\s_-]?keys?)(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
         None,
     ),
     (
@@ -52,40 +52,66 @@ _REGLAS_TIPO_NOMBRE: tuple[tuple[str, str, str | None], ...] = (
     (
         "examen",
         r"(?:^|[^a-z0-9])(examen(?:es)?|parcial(?:es)?|prueba(?:s)?|ordinario"
-        r"|extraordinario|final|quiz)(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
-        r"^p[1-9](?:[^a-z0-9]|$)",
+        r"|extraordinario|final(?:s)?|quiz(?:zes)?|midterm(?:s)?|exam(?:s)?)"
+        r"(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
+        r"^p0*[1-9](?:[^a-z0-9]|$)",
     ),
     (
         "tarea",
         r"(?:^|[^a-z0-9])(tarea(?:s)?|problemario|practica(?:s)?|hoja|serie|ejercicios"
-        r"|taller(?:es)?|bloque(?:s)?)(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
-        r"^t[1-9]\d*(?:[^a-z0-9]|$)",
+        r"|taller(?:es)?|bloque(?:s)?|homework(?:s)?|assignment(?:s)?"
+        r"|problem[\s_-]?set(?:s)?|pset(?:s)?|worksheet(?:s)?)(?:[_-]?\d+)?(?:[^a-z0-9]|$)"
+        r"|(?:^|[^a-z0-9])(?:hw|ps)[\s_-]*0*[1-9]\d*(?:[^a-z0-9]|$)",
+        r"^t0*[1-9]\d*(?:[^a-z0-9]|$)",
     ),
     (
         "clase",
-        r"(?:^|[^a-z0-9])(clase(?:s)?|lamina(?:s)?|presentacion(?:es)?|diapositiva(?:s)?|slides?)"
-        r"(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
-        r"^c[1-9]\d*(?:[^a-z0-9]|$)",
+        r"(?:^|[^a-z0-9])(clase(?:s)?|lamina(?:s)?|presentacion(?:es)?|diapositiva(?:s)?"
+        r"|slides?|lecture(?:s)?|recitation(?:s)?)(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
+        r"^c0*[1-9]\d*(?:[^a-z0-9]|$)",
     ),
     (
         "notas",
-        r"(?:^|[^a-z0-9])(nota(?:s)?|apunte(?:s)?|resumen|formulario)"
+        r"(?:^|[^a-z0-9])(nota(?:s)?|apunte(?:s)?|resumen|formulario|notes?)"
         r"(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
+        None,
+    ),
+    (
+        "examen",
+        r"(?:^|[^a-z0-9])test[\s_-]*0*[1-9]\d*(?:[^a-z0-9]|$)"
+        r"|^(?:(?:practice|sample|mock|unit|chapter)[\s_-]+)?tests?(?:[\s_-]*\d+)?$",
         None,
     ),
 )
 
 _REGLAS_TIPO_TEXTO: tuple[tuple[str, str], ...] = (
-    ("pauta", r"(?:^|[^a-z0-9])(pauta\s+de|solucionario)(?:[^a-z0-9]|$)"),
+    (
+        "pauta",
+        r"(?:^|[^a-z0-9])(pauta\s+de|solucionario|answer\s+keys?|solution\s+key"
+        r"|solutions\s+(?:to|for)"
+        r"|(?:midterm|exam|final|homework|problem\s+set|pset|quiz)\s+(?:\d+\s+)?solutions?)"
+        r"(?:[^a-z0-9]|$)",
+    ),
     ("temario", r"(?:^|[^a-z0-9])(temario|bibliografia|syllabus)(?:[^a-z0-9]|$)"),
     (
         "examen",
         r"(?:^|[^a-z0-9])(examen\s+(?:parcial|final)|(?:primer|segundo|tercer)\s+parcial"
-        r"|pregunta\s+1)(?:[^a-z0-9]|$)",
+        r"|pregunta\s+1|midterm\s+(?:exam|\d+)|final\s+exam|question\s+1)(?:[^a-z0-9]|$)",
     ),
-    ("tarea", r"(?:^|[^a-z0-9])(tarea\s+\d+|problemario|taller\s+\d+|bloque\s+\d+)(?:[^a-z0-9]|$)"),
-    ("clase", r"(?:^|[^a-z0-9])(clase\s+\d+|diapositiva)(?:[^a-z0-9]|$)"),
-    ("notas", r"(?:^|[^a-z0-9])(apuntes|notas\s+de\s+clase)(?:[^a-z0-9]|$)"),
+    (
+        "tarea",
+        r"(?:^|[^a-z0-9])(tarea\s+\d+|problemario|taller\s+\d+|bloque\s+\d+"
+        r"|homework\s+\d+|assignment\s+\d+|problem\s+set\s+\d+|pset\s*\d+"
+        r"|worksheet\s+\d+)(?:[^a-z0-9]|$)",
+    ),
+    (
+        "clase",
+        r"(?:^|[^a-z0-9])(clase\s+\d+|diapositiva|lecture\s+\d+|recitation\s+\d+)(?:[^a-z0-9]|$)",
+    ),
+    (
+        "notas",
+        r"(?:^|[^a-z0-9])(apuntes|notas\s+de\s+clase|lecture\s+notes|course\s+notes)(?:[^a-z0-9]|$)",
+    ),
 )
 
 
@@ -194,8 +220,8 @@ def adivinar_fecha(nombre: str, carpeta: str = "", texto: str = "") -> str:
 def _parcial_en_texto(texto: str) -> str:
     norm = _sin_acentos(texto)
     for patron in (
-        r"(?:^|[^a-z0-9])p([1-9])(?:[^a-z0-9]|$)",
-        r"(?:parcial|prueba)\s*[_-]?\s*([1-9])(?:[^a-z0-9]|$)",
+        r"(?:^|[^a-z0-9])p0*([1-9])(?:[^a-z0-9]|$)",
+        r"(?:parcial|prueba|midterm)\s*[_-]?\s*0*([1-9])(?:[^a-z0-9]|$)",
     ):
         m = re.search(patron, norm)
         if m:
