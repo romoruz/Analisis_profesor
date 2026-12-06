@@ -7,11 +7,12 @@ from pathlib import Path
 from analisis_profesor.esquemas import Item, escribir_jsonl
 
 _PATRON_PREGUNTA = (
-    r"^##\s+Pregunta\s+(\d+)"
-    r"(?:\s*\((\d+(?:\.\d+)?)\s*(?:puntos?|pts?\.?)(?:\s*,\s*(optativa))?\s*\)"
-    r"|\s*\((optativa)\))?\s*$"
+    r"^##\s+(?:Pregunta|Question|Problem|Exercise)\s+(\d+)"
+    r"(?:\s*\((\d+(?:\.\d+)?)\s*(?:puntos?|points?|pts?\.?)"
+    r"(?:\s*,\s*(optativa|optional))?\s*\)"
+    r"|\s*\((optativa|optional)\))?\s*$"
 )
-_PATRON_EJERCICIO = r"^##\s+Ejercicio\s+(\d+[a-zA-Z]?)\b.*$"
+_PATRON_EJERCICIO = r"^##\s+(?:Ejercicio|Exercise|Problem|Question)\s+(\d+[a-zA-Z]?)\b.*$"
 _PATRON_SECCION = r"^##\s+(.+?)\s*$"
 _PATRON_INCISO = r"^###\s+([a-z])\)\s*$"
 

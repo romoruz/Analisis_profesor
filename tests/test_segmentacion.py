@@ -158,6 +158,47 @@ def test_cli_items_conteo_salida(
     assert (tmp_path / "trabajo" / "mini" / "03_items.jsonl").is_file()
 
 
+def test_segmentacion_alias_encabezados_ingles(tmp_path: Path):
+    """Criterio U.1: alias ## Question N, ## Problem N y ## Exercise N."""
+    from analisis_profesor.segmentacion import segmentar_documento
+
+    examen = tmp_path / "P1_2024-10-15.md"
+    examen.write_text(
+        "# Physics - P1 - 2024-10-15\n"
+        "tipo: examen\n"
+        "duracion_min: 90\n\n"
+        "## Question 1 (25 points)\nFind the velocity.\n\n"
+        "### a)\nAt t = 0.\n\n"
+        "## Problem 2 (25 pts)\nCompute the energy.\n\n"
+        "## Exercise 3 (10 points, optional)\nBonus derivation.\n",
+        encoding="utf-8",
+    )
+    items_ex = segmentar_documento(examen)
+    etiquetables_ex = [it for it in items_ex if not it.padre_id]
+    assert [it.id for it in etiquetables_ex] == [
+        "P1_2024-10-15:Q1",
+        "P1_2024-10-15:Q2",
+        "P1_2024-10-15:Q3",
+    ]
+    assert [it.puntos_max for it in etiquetables_ex] == [25.0, 25.0, 10.0]
+    assert [it.optativa for it in etiquetables_ex] == [False, False, True]
+    assert [it.id for it in items_ex if it.padre_id] == ["P1_2024-10-15:Q1a"]
+
+    tarea = tmp_path / "PS1.md"
+    tarea.write_text(
+        "# Physics - PS1 - 0000-00-00\n"
+        "tipo: tarea\n\n"
+        "## Problem 1\nSolve F = ma.\n\n"
+        "## Exercise 2\nIntegrate the force.\n\n"
+        "### a)\nLinear case.\n\n"
+        "### b)\nQuadratic case.\n\n"
+        "## Question 3\nInterpret the result.\n",
+        encoding="utf-8",
+    )
+    items_t = segmentar_documento(tarea)
+    assert [it.id for it in items_t] == ["PS1:1", "PS1:2a", "PS1:2b", "PS1:3"]
+
+
 @pytest.mark.real
 def test_items_sd2_real(sd2_dir: Path, tmp_path: Path):
     from analisis_profesor.segmentacion import segmentar_carpeta
