@@ -268,7 +268,7 @@ Datos de aceptación:
       pesa por igual en el molde y no por su número de exámenes. Se documenta en METODOLOGIA §5.
 
 **Cierre de la fase G**
-- [ ] G.11 Corrida real de estmat en Claude.ai con el kit v8, pidiendo también la guía completa.
+- [x] G.11 Corrida real de estmat en Claude.ai con el kit v8, pidiendo también la guía completa.
       El orquestador audita: reproducibilidad, `validar-guia --completa` y revisión matemática por
       muestreo de 10 ejemplos.
 
@@ -341,6 +341,112 @@ Ver `docs/pruebas_chat/ronda3_estmat_2026-12-05.md`. G.11 queda cumplida con esa
 - [x] R3.4 **Consenso con segmentaciones distintas:** si más del 20 % de los ids de examen no se
       comparten, `consenso` lo marca como causa probable del bajo α y lista los documentos con
       segmentación distinta.
+
+## Fase U: Universalidad (cualquier materia de ciencias exactas, matemáticas, estadística, actuaría, economía, física, ingeniería)
+
+Diagnóstico del orquestador (2026-12-06), sobre `main` en `47f1e95`:
+- El núcleo es genérico y funciona con material real (SD-II y estmat).
+- La generalidad a otras materias solo se probó con un curso **sintético** (Electromagnetismo)
+  escrito por el mismo agente. Esa prueba es débil.
+- Huecos encontrados:
+  - material en inglés (1 sola palabra clave en `ingesta.py`);
+  - `.pptx`, `.docx`, `.ipynb` y `.xlsx` se descartan como "formato no soportado";
+  - faltan perfiles y verificadores para economía y actuaría;
+  - la verificación de enunciados solo cubre distribuciones;
+  - con materias nuevas, cada chat inventa arquetipos distintos (α ≈ 0 entre corridas en la
+    ronda 3);
+  - no hay evidencia de que el modelo le gane a una línea base simple (H.5 pendiente).
+
+**Regla de la fase:** cada tarea se acepta con datos que **no** escribió el agente que la
+implementa: fixtures reales ya existentes, material público descargado, o valores de libro con su
+cita. Si un caso real contradice el criterio de aceptación, se reporta y se detiene; no se ajusta
+el criterio.
+
+### Lote U1: entrada de cualquier material
+- [ ] U.1 **Material en inglés y otros nombres.**
+      - `ingesta.py` reconoce midterm, final, exam, quiz, test, homework, assignment, problem set,
+        pset, worksheet, lecture, slides, notes, recitation, solutions, answer key y syllabus.
+      - `segmentacion.py` acepta como alias de encabezado `## Question N`, `## Problem N` y
+        `## Exercise N`.
+      - El protocolo sigue pidiendo transcribir al formato canónico; los alias son respaldo.
+
+      *Acepta:* un zip con nombres en inglés y tres archivos (`Midterm1_2024.pdf`,
+      `PS3_solutions.pdf`, `Lecture07_slides.pdf`) da examen, pauta y clase.
+- [ ] U.2 **Formatos de Office y cuadernos, solo con librería estándar** (zipfile + xml):
+      - `.pptx`: texto por diapositiva;
+      - `.docx`: párrafos;
+      - `.ipynb`: celdas markdown y código;
+      - `.xlsx`: nombres de hojas y valores de celdas como tabla de texto.
+
+      Si un archivo no se puede leer, va a pendientes y no se descarta en silencio.
+      *Acepta:* fixtures mínimos creados en el test con la librería estándar; el texto extraído
+      contiene los títulos y fórmulas esperados; `python3 -I` funciona sin librerías.
+- [ ] U.3 **`ap.py sugerir-arquetipos <id>`:** agrupa los ítems de examen y tarea por similitud
+      (TF-IDF puro, aglomerativo con semilla) y propone K grupos con sus ids y términos
+      característicos en `05_arquetipos_sugeridos.json`.
+      - PROTOCOLO §5.1: si no hay `materias/<id>/materia.toml`, la IA parte de esta sugerencia y
+        del temario, y documenta qué fusionó o separó.
+      - Objetivo: que dos chats con la misma materia nueva lleguen a arquetipos parecidos.
+
+      *Acepta:* sobre los ítems reales de estmat de la ronda 3, la sugerencia con K = 12 recupera
+      al menos 8 de los 12 arquetipos aprobados (pureza ≥ 0.6 por grupo, reportada).
+
+### Lote U2: rigor por área
+- [ ] U.4 **Perfiles `economia` y `actuaria`** (Anexo A y `PERFILES_RASGOS`):
+      - `economia`: `optimizacion_restringida` (Lagrange/KKT), `estatica_comparativa`,
+        `equilibrio`, `interpretacion_economica`;
+      - `actuaria`: `matematicas_financieras` (VP, anualidades, tasas), `tablas_vida`,
+        `modelos_perdida`, `reservas`.
+
+      Con sus anclas 0-2 escritas en el Anexo A.
+- [ ] U.5 **Verificadores por área** en `verificadores.py`, contra valores de libro citados en el
+      docstring:
+      - **finanzas y actuaría:** `valor_presente`, `anualidad` (vencida/anticipada, a_n e ä_n),
+        `tasa_equivalente` (nominal/efectiva, i^(m)/d^(m)), `esperanza_vida` y `anualidad_vida` a
+        partir de una tabla de vida dada como lista;
+      - **economía:** `optimo_restringido` (scipy.optimize con restricciones, que devuelve los
+        multiplicadores) y `verifica_kkt`;
+      - **álgebra lineal:** `rango`, `valores_propios`, `es_definida_positiva`;
+      - **física:** `dimensiones` (diccionario base M, L, T, I, Θ, que comprueba la homogeneidad de
+        una fórmula).
+
+      *Acepta:* a_10 al 5 % = 7.7217; ä_10 al 5 % = 8.1078; i^(12) equivalente a 6 % efectivo =
+      0.058411; un problema de Lagrange de libro con su λ; F = m·a con dimensiones homogéneas y
+      E = m·v un error.
+- [ ] U.6 **`verificar-enunciados` general** (incluye R3.1):
+      - además de distribuciones, recalcula factores financieros (`a_{\overline{n}|}`, `v^n`,
+        `(1+i)^n`), Φ complementaria (`1 − Φ(x)`), notación científica y redondeo consciente de los
+        decimales reportados;
+      - formatos sin patrón → `sin_verificar`, como hoy.
+
+      *Acepta:* los 3 falsos positivos de la ronda 3 pasan; los 2 binomiales del fixture siguen
+      incorrectos; `a_{\overline{10}|0.05} = 7.7217` OK y `= 7.80` incorrecto.
+- [ ] U.7 **R3.3 cobertura de verificación de la guía completa** (como está escrita en la ronda 3).
+
+### Lote U3: evidencia de que sirve
+- [ ] U.8 **H.5 backtesting real** con estmat (6 parciales + final 2023) y SD-II: predecir cada
+      examen con los anteriores (orden temporal, sin fuga) y puntuar con Brier y log score contra
+      uniforme, solo-frecuencia y "repetir el último examen".
+      *Acepta:* tabla por examen con su n. Si el modelo no le gana a alguna línea base, se dice
+      en el README y en la bitácora; no se toca el modelo para que gane.
+- [ ] U.9 **H.6 plan con evidencia** (como está escrito).
+- [ ] U.10 **Prueba de generalidad con material público real** (no sintético), en `entrada/`,
+      sin subir el material:
+      - 3 cursos de áreas distintas con exámenes pasados y soluciones públicas (por ejemplo, MIT
+        OpenCourseWare: un curso de economía, uno de física y uno de álgebra lineal o
+        probabilidad, en inglés);
+      - correr el flujo completo en modo REDUCIDO y COMPLETO;
+      - bitácora en `docs/pruebas_chat/generalidad_<fecha>.md`: qué falló, qué se clasificó mal,
+        cuánto tardó y si `validar-guia` y `verificar-enunciados` pasan.
+
+      *Acepta:* los 3 cursos llegan a `FICHA_TECNICA.md` sin editar código a mano; cada falla
+      encontrada se vuelve una tarea nueva en el roadmap.
+
+### Lote U4: cierre
+- [ ] U.11 `docs/GUIA_NUEVA_MATERIA.md` (era la 8.3): de un zip a la ficha en 30 minutos, con un
+      ejemplo de cada perfil.
+- [ ] U.12 Release `v1.0` con el kit como asset, tras U.1-U.10 en verde y el backtesting
+      publicado (con sus límites) en el README.
 
 ## Fase 3: Extracción y etiquetado de calidad
 
