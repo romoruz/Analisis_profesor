@@ -392,7 +392,7 @@ el criterio.
       al menos 8 de los 12 arquetipos aprobados (pureza ≥ 0.6 por grupo, reportada).
 
 ### Lote U2: rigor por área
-- [ ] U.4 **Perfiles `economia` y `actuaria`** (Anexo A y `PERFILES_RASGOS`):
+- [x] U.4 **Perfiles `economia` y `actuaria`** (Anexo A y `PERFILES_RASGOS`):
       - `economia`: `optimizacion_restringida` (Lagrange/KKT), `estatica_comparativa`,
         `equilibrio`, `interpretacion_economica`;
       - `actuaria`: `matematicas_financieras` (VP, anualidades, tasas), `tablas_vida`,
