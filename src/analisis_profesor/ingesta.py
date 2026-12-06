@@ -11,13 +11,14 @@ from dataclasses import asdict, fields
 from pathlib import Path, PurePosixPath
 
 from analisis_profesor.esquemas import Documento
+from analisis_profesor.ofimatica import EXTENSIONES_OFIMATICA, extraer_ofimatica
 from analisis_profesor.pdf import extraer_pdf
 
 EXTENSIONES_IMAGEN = frozenset(
     {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".gif", ".heic"}
 )
 EXTENSIONES_TEXTO = frozenset({".txt", ".md"})
-EXTENSIONES_MATERIAL = EXTENSIONES_IMAGEN | EXTENSIONES_TEXTO | {".pdf"}
+EXTENSIONES_MATERIAL = EXTENSIONES_IMAGEN | EXTENSIONES_TEXTO | EXTENSIONES_OFIMATICA | {".pdf"}
 NOMBRES_IGNORADOS = frozenset({".DS_Store", "Thumbs.db", "desktop.ini", ".gitkeep"})
 MIN_CHARS_POR_PAGINA = 200
 
@@ -351,7 +352,9 @@ def ingestar(
 
         es_pdf = ext == ".pdf"
         es_texto = ext in EXTENSIONES_TEXTO
+        es_ofimatica = ext in EXTENSIONES_OFIMATICA
         es_imagen = ext in EXTENSIONES_IMAGEN
+        nota_error = ""
 
         if es_pdf:
             res_pdf = extraer_pdf(abs_ruta)
@@ -362,6 +365,18 @@ def ingestar(
             texto = abs_ruta.read_text(encoding="utf-8", errors="replace")
             metodo = "texto"
             poco_texto = False
+        elif es_ofimatica:
+            res_ofi = extraer_ofimatica(abs_ruta)
+            metodo = res_ofi.metodo
+            texto = res_ofi.texto
+            if res_ofi.error:
+                poco_texto = True
+                nota_error = f"no se pudo leer {ext}: {res_ofi.error}"
+            elif not texto.strip():
+                poco_texto = True
+                nota_error = f"sin texto extraíble en {ext}"
+            else:
+                poco_texto = False
         else:
             texto = ""
             metodo = ""
@@ -371,9 +386,9 @@ def ingestar(
         tipo = adivinar_tipo(rel.name, carpeta, texto)
         fecha = adivinar_fecha(rel.name, carpeta, texto)
         parcial = adivinar_parcial(rel.name, carpeta, texto)
-        necesita = es_imagen or (es_pdf and poco_texto) or (tipo == "examen")
+        necesita = es_imagen or ((es_pdf or es_ofimatica) and poco_texto) or (tipo == "examen")
 
-        if ((es_pdf and not poco_texto) or es_texto) and texto.strip():
+        if (((es_pdf or es_ofimatica) and not poco_texto) or es_texto) and texto.strip():
             etiqueta_parcial = parcial or doc_id
             etiqueta_fecha = fecha or "0000-00-00"
             cabecera = f"# {materia} - {etiqueta_parcial} - {etiqueta_fecha}\ntipo: {tipo}\n\n"
@@ -381,6 +396,7 @@ def ingestar(
                 cabecera + texto.strip() + "\n", encoding="utf-8"
             )
 
+        notas_doc = "; ".join(p for p in (nota_error, nota_dup) if p)
         docs.append(
             Documento(
                 id=doc_id,
@@ -391,7 +407,7 @@ def ingestar(
                 metodo_texto=metodo,
                 necesita_transcripcion=necesita,
                 sha256=digest,
-                notas=nota_dup,
+                notas=notas_doc,
             )
         )
 

@@ -372,7 +372,7 @@ el criterio.
 
       *Acepta:* un zip con nombres en inglés y tres archivos (`Midterm1_2024.pdf`,
       `PS3_solutions.pdf`, `Lecture07_slides.pdf`) da examen, pauta y clase.
-- [ ] U.2 **Formatos de Office y cuadernos, solo con librería estándar** (zipfile + xml):
+- [x] U.2 **Formatos de Office y cuadernos, solo con librería estándar** (zipfile + xml):
       - `.pptx`: texto por diapositiva;
       - `.docx`: párrafos;
       - `.ipynb`: celdas markdown y código;

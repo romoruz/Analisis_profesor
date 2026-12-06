@@ -304,8 +304,6 @@ def test_extensiones_no_material_formato_no_soportado(tmp_path: Path):
         "rasgos.csv",
         "simulacros.tex",
         "correr.sh",
-        "guia.docx",
-        "clase1.pptx",
     )
     for arch in no_material:
         d = por_archivo[arch]
@@ -314,8 +312,15 @@ def test_extensiones_no_material_formato_no_soportado(tmp_path: Path):
         assert "formato no soportado" in d.notas
         assert not (base / "02_texto" / f"{d.id}.md").exists()
 
+    # .docx y .pptx ahora son soportados; si están corruptos van a pendientes (U.2)
+    for arch in ("guia.docx", "clase1.pptx"):
+        d = por_archivo[arch]
+        assert d.necesita_transcripcion is True
+        assert "formato no soportado" not in d.notas
+        assert not (base / "02_texto" / f"{d.id}.md").exists()
+
     pendientes = (base / "pendientes_transcripcion.txt").read_text(encoding="utf-8").splitlines()
-    assert pendientes == ["examenes/P1_2026-03-04.jpg"]
+    assert pendientes == ["clase1.pptx", "examenes/P1_2026-03-04.jpg", "guia.docx"]
 
 
 @pytest.mark.real
