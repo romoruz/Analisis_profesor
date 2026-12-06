@@ -54,6 +54,18 @@ PERFILES_RASGOS: dict[str, dict[str, tuple[float, int, int]]] = {
         "modelado_experimental": (0.8, 0, 2),
         "interpretacion_datos": (0.8, 0, 2),
     },
+    "economia": {
+        "optimizacion_restringida": (0.8, 0, 2),
+        "estatica_comparativa": (0.8, 0, 2),
+        "equilibrio": (0.8, 0, 2),
+        "interpretacion_economica": (0.8, 0, 2),
+    },
+    "actuaria": {
+        "matematicas_financieras": (0.8, 0, 2),
+        "tablas_vida": (0.8, 0, 2),
+        "modelos_perdida": (0.8, 0, 2),
+        "reservas": (0.8, 0, 2),
+    },
     "general": {},
 }
 
