@@ -232,3 +232,32 @@ def test_u6_factores_financieros_y_errores():
     assert por_linea[7]["ok"] is False
     assert por_linea[8]["ok"] is True
     assert por_linea[9]["ok"] is False
+
+
+def test_u6_no_regresion_notacion_cientifica_cuantiles_y_falsos_positivos():
+    """Cubre los 5 casos borde auditados en U.6."""
+    from analisis_profesor.enunciados import analizar_enunciados_texto
+
+    texto = (
+        "## Pregunta 1\n"
+        "- Cuantiles en notación científica: $\\chi^2_{2; 0.0001} = 2.0001 \\times 10^{-4}$ y "
+        "$F_{1, 10; 0.001} = 1.57 \\times 10^{-6}$.\n"
+        "- Física/álgebra sin falsos positivos: $v_0^2 = 25$, $v_1^2 = 9$, "
+        "y sumas $\\sum_{i=1}^{10} X_i$ con $i = 1, 2$.\n"
+        "- Con coeficientes o cadenas aritméticas (no disparan falso positivo): "
+        "$VP = 500 a_{\\overline{10}|0.05} = 3860.87$, "
+        "$VF = 1000(1 + 0.05)^{10} = 1628.89$, "
+        "$1 - v_{0.05}^{10} = 0.3861$, "
+        "$0.1 - \\Phi(1.8985) = -0.8712$, "
+        "$(1 + 0.05)^{10} = 1 + 0.6289 = 1.6289$.\n"
+        "- $\\ddot a_{\\overline{10|}0.05} = 8.1078$.\n"
+        "## Pregunta 2\n"
+        "- Sin tasa de contexto -> sin_verificar: $a_{\\overline{10}|} = 7.7217$.\n"
+        "- Sin verificar con notación científica: "
+        "$\\chi^2_{\\text{raro}} = 1.87 \\times 10^{-8}$.\n"
+    )
+    res = analizar_enunciados_texto(texto, fuente="borde.md")
+    assert all(it["ok"] for it in res["items"]), [it for it in res["items"] if not it["ok"]]
+    assert len(res["items"]) == 3  # chi2 sci, F sci, \ddot a
+    assert len(res["sin_verificar"]) == 2
+    assert any("10^{-8}" in s["fragmento"] for s in res["sin_verificar"])

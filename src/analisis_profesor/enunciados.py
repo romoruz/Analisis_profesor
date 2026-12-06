@@ -1,10 +1,16 @@
-"""Verificación automática con SciPy de cuantiles, probabilidades e intervalos en enunciados (H.3).
+"""Verificación automática con SciPy de cuantiles, probabilidades, intervalos y factores financieros
+en enunciados (H.3, R3.1, U.6).
 
-Extrae de `SIMULACROS.md`, `GUIA_PARCIAL.md` y `guia_completa/*.tex` cuantiles ($t$, $\\chi^2$,
-$F/f$, $z$), valores de $\\Phi(x)$, probabilidades binomiales (incluyendo $\\mathbb{P}_{p=x}$),
-acumuladas de Poisson ($F_S(k; \\mu)$) y $\\chi^2$, así como intervalos exactos de Clopper-Pearson
-y de Poisson (Garwood). Reporta discrepancias (`> 5e-4`, o error relativo `> 1 %` en
-probabilidades) y posibles valores sin verificar en `13_verificacion_enunciados.json`.
+Extrae de `SIMULACROS.md`, `GUIA_PARCIAL.md` y `guia_completa/*.tex`:
+- cuantiles ($t$, $\\chi^2$, $F/f$, $z$), $\\Phi(x)$ y $1 - \\Phi(x)$ (y notación científica);
+- probabilidades binomiales ($\\mathbb{P}_{p=x}$), Poisson ($F_S(k; \\mu)$) y $\\chi^2$;
+- intervalos exactos de Clopper-Pearson (1934) y de Poisson (Garwood, 1936);
+- factores financieros: anualidades $a_{\\overline{n}|i}$ y $\\ddot{a}_{\\overline{n}|i}$,
+  $(1+i)^n$ y $v^n = (1+i)^{-n}$ (Kellison, 2009, *The Theory of Interest*, §1.4–§1.5, §3.2–§3.3).
+
+Reporta discrepancias (`> 5e-4`, o error relativo `> 1 %` en probabilidades salvo redondeo exacto
+a la media unidad del último decimal con precisión más fina que `5e-4`) y formatos sin patrón en
+`13_verificacion_enunciados.json`.
 """
 from __future__ import annotations
 
@@ -248,10 +254,13 @@ def _registrar(
         esp_out = _formatear_num(esp_f)
 
     # Redondeo consciente de los decimales reportados (R3.1 / U.6):
-    # cuando el valor se reporta con precisión más fina que `tol` (p. ej. 4+ decimales
-    # o notación científica) y |dif| <= media unidad del último dígito, es redondeo correcto.
+    # cuando el valor se reporta con precisión más fina que `min(tol, TOL_POR_DEFECTO)` (p. ej.
+    # >= 4 decimales o notación científica) y |dif| <= media unidad del último dígito, es redondeo.
+    umbral_red = min(tol, TOL_POR_DEFECTO)
     redondeo_ok = (
-        media_unidad is not None and media_unidad < tol and diff <= media_unidad * (1.0 + 1e-9)
+        media_unidad is not None
+        and media_unidad < umbral_red
+        and diff <= media_unidad * (1.0 + 1e-9)
     )
     fallo_abs = False if redondeo_ok else (diff > tol)
     es_prob = tipo in _TIPOS_PROBABILIDAD
@@ -284,9 +293,21 @@ def _registrar(
 
 
 _PAT_SIMBOLO_DIST = re.compile(
-    r"(?:\\chi\^2|chi\^2|chi2|χ2|\b[tz]\s*_|\b[Ff]\s*_|\b(?:\\Phi|Phi|Φ)\s*\("
-    r"|(?:\\mathbb\s*\{P\}|\bP)\s*(?:_|\())"
+    r"(?:\\chi\^2|chi\^2|chi2|χ2|\b[tz]\s*_|\b[Ff]\s*_|(?:\\Phi|\bPhi|Φ)\s*\("
+    r"|(?:\\mathbb\s*\{P\}|\bP)\s*(?:_|\()"
+    r"|(?:\\ddot\s*(?:\{\s*a\s*\}|a)|ä|\ba)\s*_\s*\{\s*\\overline)"
 )
+
+_RE_PRE_ACOPLADO = re.compile(r"(?:\d|[.)*+/×-]|\\cdot|\\times)\s*$")
+_RE_POST_OP = re.compile(r"^\s*(?:[+*×/^]|\\cdot|\\times|-(?=\s*\d))")
+
+
+def _es_expresion_aislada(ln: str, start: int, end: int) -> bool:
+    """Devuelve False si la coincidencia tiene coeficiente/operador delante o aritmética detrás."""
+    pref = ln[:start]
+    if not re.fullmatch(r"\s*-\s+", pref) and _RE_PRE_ACOPLADO.search(pref):
+        return False
+    return not _RE_POST_OP.match(ln[end:])
 
 
 def _buscar_sin_verificar_en_linea(
@@ -295,7 +316,7 @@ def _buscar_sin_verificar_en_linea(
     fuente: str,
     cubiertos: Sequence[tuple[int, int]],
 ) -> list[dict[str, Any]]:
-    """Detecta símbolos de distribución seguidos a profundidad 0 por `= <número>` sin verificar."""
+    """Detecta símbolos de distribución/anualidad seguidos a profundidad 0 por `= <número>`."""
     hallados: list[dict[str, Any]] = []
     vistos_eq: set[int] = set()
     n = len(ln)
@@ -321,8 +342,8 @@ def _buscar_sin_verificar_en_linea(
                 if ch == "=":
                     if pos in vistos_eq or any(a <= pos < b for a, b in cubiertos):
                         break
-                    m_num = re.match(rf"\s*({_RE_NUM})(?![A-Za-z_])", ln[pos + 1 :])
-                    if m_num:
+                    m_num = re.match(rf"\s*({_RE_NUM_VAL})(?![A-Za-z_])", ln[pos + 1 :])
+                    if m_num and _es_expresion_aislada(ln, m.start(), pos + 1 + m_num.end()):
                         vistos_eq.add(pos)
                         frag = ln[m.start() : pos + 1 + m_num.end()].strip()
                         hallados.append(
@@ -390,9 +411,12 @@ def analizar_enunciados_texto(
     )
     pat_phi = re.compile(rf"(?:\\Phi|Phi|Φ)\s*\(\s*({_RE_NUM})\s*\)\s*=\s*({_RE_NUM_VAL})")
 
-    pat_tasa_ctx = re.compile(r"\bi\s*=\s*(\d+(?:\.\d+)?)\s*(%|\\%)?")
+    pat_tasa_ctx = re.compile(
+        r"(?<![_{])\bi\s*=\s*(?:(0\.\d+)|(\d+(?:\.\d+)?)\s*(%|\\\%))"
+    )
     pat_anualidad = re.compile(
-        r"(\\ddot\s*\{a\}|ä|\ba)\s*_\s*\{\s*(?:\\overline\s*\{(\d+)\}|(\d+))\s*\|\s*"
+        r"(\\ddot\s*(?:\{\s*a\s*\}|a)|ä|\ba)\s*_\s*\{\s*"
+        r"(?:\\overline\s*\{(\d+)\s*\|?\}\s*\|?|(\d+)\s*\|)\s*"
         rf"(?:(\d+(?:\.\d+)?)\s*(%|\\\%)?)?\s*\}}\s*=\s*({_RE_NUM_VAL})"
     )
     pat_acum = re.compile(
@@ -400,7 +424,7 @@ def analizar_enunciados_texto(
         rf"\s*=\s*({_RE_NUM_VAL})"
     )
     pat_vn = re.compile(
-        r"\bv(?:\s*_\s*\{?\s*(\d+(?:\.\d+)?)\s*(%|\\\%)?\s*\}?)?"
+        r"\bv(?:\s*_\s*\{?\s*(?:(0\.\d+)|(\d+(?:\.\d+)?)\s*(%|\\\%))\s*\}?)?"
         rf"\s*\^\s*\{{?\s*(\d+(?:\.\d+)?)\s*\}}?\s*=\s*({_RE_NUM_VAL})"
     )
 
@@ -447,9 +471,11 @@ def analizar_enunciados_texto(
             tasa_contexto = None
 
         for m_i in pat_tasa_ctx.finditer(ln):
-            val_i = float(m_i.group(1))
-            if m_i.group(2):
-                val_i /= 100.0
+            val_i = (
+                float(m_i.group(1))
+                if m_i.group(1) is not None
+                else float(m_i.group(2)) / 100.0
+            )
             if val_i > -1.0:
                 tasa_contexto = val_i
 
@@ -484,67 +510,81 @@ def analizar_enunciados_texto(
                 contexto_vars[m.group(1)] = ("chi2", (float(df_val),))
 
         for m in pat_t.finditer(ln):
+            if not _es_expresion_aislada(ln, m.start(), m.end()):
+                continue
             args_raw = m.group(1) or m.group(2)
             vals = _separar_args(args_raw)
             parsed = _separar_prob_y_dfs(vals, 1) if vals else None
             if parsed:
                 p_val, [df] = parsed
-                rep = float(m.group(3))
+                rep, mu_rep = _parsear_num_y_media_unidad(m.group(3))
                 esp = _cuantil_simetrico(sci_stats.t, p_val, rep, df)
                 _registrar(
                     hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_t",
                     expresion=m.group(0), reportado=rep, esperado=esp, tol=tol, tol_rel=tol_rel,
-                    spans_linea=spans_linea, span=m.span(),
+                    media_unidad=mu_rep, spans_linea=spans_linea, span=m.span(),
                 )
 
         for m in pat_chi_sub.finditer(ln):
+            if not _es_expresion_aislada(ln, m.start(), m.end()):
+                continue
             args_raw = m.group(1) + (f", {m.group(2)}" if m.group(2) else "")
             vals = _separar_args(args_raw)
             parsed = _separar_prob_y_dfs(vals, 1) if vals else None
             if parsed:
                 p_val, [df] = parsed
-                rep = float(m.group(3))
+                rep, mu_rep = _parsear_num_y_media_unidad(m.group(3))
                 esp = _cuantil_cola_cercana(sci_stats.chi2, p_val, rep, df)
                 _registrar(
                     hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_chi2",
                     expresion=m.group(0), reportado=rep, esperado=esp, tol=tol, tol_rel=tol_rel,
-                    spans_linea=spans_linea, span=m.span(),
+                    media_unidad=mu_rep, spans_linea=spans_linea, span=m.span(),
                 )
         for m in pat_chi_int.finditer(ln):
-            df, p_val, rep = int(m.group(1)), float(m.group(2)), float(m.group(3))
+            if not _es_expresion_aislada(ln, m.start(), m.end()):
+                continue
+            df, p_val = int(m.group(1)), float(m.group(2))
+            rep, mu_rep = _parsear_num_y_media_unidad(m.group(3))
             if df >= 1 and 0.0 < p_val < 1.0:
                 esp = _cuantil_cola_cercana(sci_stats.chi2, p_val, rep, df)
                 _registrar(
                     hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_chi2",
                     expresion=m.group(0), reportado=rep, esperado=esp, tol=tol, tol_rel=tol_rel,
-                    spans_linea=spans_linea, span=m.span(),
+                    media_unidad=mu_rep, spans_linea=spans_linea, span=m.span(),
                 )
 
         for m in pat_f.finditer(ln):
+            if not _es_expresion_aislada(ln, m.start(), m.end()):
+                continue
             args_raw = m.group(1) or m.group(2)
             vals = _separar_args(args_raw)
             parsed = _separar_prob_y_dfs(vals, 2) if vals else None
             if parsed:
                 p_val, [d1, d2] = parsed
-                rep = float(m.group(3))
+                rep, mu_rep = _parsear_num_y_media_unidad(m.group(3))
                 esp = _cuantil_cola_cercana(sci_stats.f, p_val, rep, d1, d2)
                 _registrar(
                     hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_F",
                     expresion=m.group(0), reportado=rep, esperado=esp, tol=tol, tol_rel=tol_rel,
-                    spans_linea=spans_linea, span=m.span(),
+                    media_unidad=mu_rep, spans_linea=spans_linea, span=m.span(),
                 )
 
         for m in pat_z.finditer(ln):
-            p_val, rep = float(m.group(1)), float(m.group(2))
+            if not _es_expresion_aislada(ln, m.start(), m.end()):
+                continue
+            p_val = float(m.group(1))
+            rep, mu_rep = _parsear_num_y_media_unidad(m.group(2))
             if 0.0 < p_val < 1.0:
                 esp = _cuantil_simetrico(sci_stats.norm, p_val, rep)
                 _registrar(
                     hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="cuantil_z",
                     expresion=m.group(0), reportado=rep, esperado=esp, tol=tol, tol_rel=tol_rel,
-                    spans_linea=spans_linea, span=m.span(),
+                    media_unidad=mu_rep, spans_linea=spans_linea, span=m.span(),
                 )
 
         for m in pat_phi_comp.finditer(ln):
+            if not _es_expresion_aislada(ln, m.start(), m.end()):
+                continue
             x_val = float(m.group(1))
             rep, mu_rep = _parsear_num_y_media_unidad(m.group(2))
             esp = float(sci_stats.norm.sf(x_val))
@@ -555,7 +595,10 @@ def analizar_enunciados_texto(
             )
 
         for m in pat_phi.finditer(ln):
-            if any(a <= m.start() < b for a, b in spans_linea.get(num_ln, ())):
+            if (
+                any(a <= m.start() < b for a, b in spans_linea.get(num_ln, ()))
+                or not _es_expresion_aislada(ln, m.start(), m.end())
+            ):
                 continue
             x_val = float(m.group(1))
             rep, mu_rep = _parsear_num_y_media_unidad(m.group(2))
@@ -567,6 +610,8 @@ def analizar_enunciados_texto(
             )
 
         for m in pat_prob_sub_p.finditer(ln):
+            if not _es_expresion_aislada(ln, m.start(), m.end()):
+                continue
             p_sub = float(m.group(1))
             var_nom, op = m.group(2), m.group(3)
             k_raw = float(m.group(4))
@@ -583,6 +628,8 @@ def analizar_enunciados_texto(
                     )
 
         for m in pat_cdf_poisson.finditer(ln):
+            if not _es_expresion_aislada(ln, m.start(), m.end()):
+                continue
             var_nom = m.group(1)
             k_raw, mu_val = float(m.group(2)), float(m.group(3))
             rep_raw, mu_rep = _parsear_num_y_media_unidad(m.group(4))
@@ -598,6 +645,8 @@ def analizar_enunciados_texto(
                     )
 
         for m in pat_prob_chi_inline.finditer(ln):
+            if not _es_expresion_aislada(ln, m.start(), m.end()):
+                continue
             df_val = int(m.group(1) or m.group(2))
             op, x_val = m.group(3), float(m.group(4))
             rep_raw, mu_rep = _parsear_num_y_media_unidad(m.group(5))
@@ -612,6 +661,8 @@ def analizar_enunciados_texto(
                     )
 
         for m in pat_prob.finditer(ln):
+            if not _es_expresion_aislada(ln, m.start(), m.end()):
+                continue
             var_nom, op = m.group(1), m.group(2)
             k_raw = float(m.group(3))
             rep_raw, mu_rep = _parsear_num_y_media_unidad(m.group(4))
@@ -636,8 +687,10 @@ def analizar_enunciados_texto(
                     spans_linea=spans_linea, span=m.span(),
                 )
 
-        # Factores financieros (U.6): anualidad, (1+i)^n y v^n
+        # Factores financieros (U.6, Kellison 2009 §1.4-1.5, §3.2-3.3)
         for m in pat_anualidad.finditer(ln):
+            if not _es_expresion_aislada(ln, m.start(), m.end()):
+                continue
             anticipada = m.group(1).strip() != "a"
             n_val = int(m.group(2) or m.group(3))
             if m.group(4) is not None:
@@ -659,6 +712,8 @@ def analizar_enunciados_texto(
                 )
 
         for m in pat_acum.finditer(ln):
+            if not _es_expresion_aislada(ln, m.start(), m.end()):
+                continue
             i_val = float(m.group(1))
             if m.group(2):
                 i_val /= 100.0
@@ -674,15 +729,17 @@ def analizar_enunciados_texto(
                 )
 
         for m in pat_vn.finditer(ln):
+            if not _es_expresion_aislada(ln, m.start(), m.end()):
+                continue
             if m.group(1) is not None:
                 i_val = float(m.group(1))
-                if m.group(2):
-                    i_val /= 100.0
+            elif m.group(2) is not None:
+                i_val = float(m.group(2)) / 100.0
             else:
                 i_val = tasa_contexto
-            n_exp = float(m.group(3))
+            n_exp = float(m.group(4))
             if i_val is not None and i_val > -1.0:
-                rep_raw, mu_rep = _parsear_num_y_media_unidad(m.group(4))
+                rep_raw, mu_rep = _parsear_num_y_media_unidad(m.group(5))
                 esp_v = (1.0 + i_val) ** (-n_exp)
                 _registrar(
                     hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="factor_descuento",
