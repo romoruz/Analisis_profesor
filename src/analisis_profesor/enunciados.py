@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from analisis_profesor.procedencia import construir_procedencia
+from analisis_profesor.verificadores import anualidad
 
 try:
     from scipy import stats
@@ -26,7 +27,41 @@ TOL_REL_PROBABILIDAD = 0.01
 
 _RE_TEXT_WRAP = re.compile(r"\\(?:text|mathrm|operatorname|mathbf|mathcal|mathbb)\s*\{([^{}]*)\}")
 _RE_NUM = r"[-+]?\d+(?:\.\d+)?"
-_TIPOS_PROBABILIDAD = frozenset({"phi", "prob_binomial", "prob_poisson", "prob_chi2"})
+_RE_NUM_VAL = (
+    r"[-+]?\d+(?:\.\d+)?(?:\s*(?:\\times|×|\\cdot|\*)\s*10\s*\^\s*\{?\s*[-+]?\d+\s*\}?"
+    r"|[eE][-+]?\d+)?"
+)
+_TIPOS_PROBABILIDAD = frozenset({"phi", "phi_comp", "prob_binomial", "prob_poisson", "prob_chi2"})
+
+_SUB_MAP = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
+_SUP_MAP = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
+
+
+def _parsear_num_y_media_unidad(raw: str) -> tuple[float, float]:
+    """Parsea decimal o notación científica y devuelve `(valor, media_unidad_ultimo_decimal)`."""
+    s = raw.strip()
+    m_sci = re.fullmatch(
+        r"([-+]?\d+(?:\.\d+)?)\s*(?:\\times|×|\\cdot|\*)\s*10\s*\^\s*\{?\s*([-+]?\d+)\s*\}?",
+        s,
+    )
+    if m_sci:
+        mant, exp = m_sci.group(1), int(m_sci.group(2))
+    else:
+        m_e = re.fullmatch(r"([-+]?\d+(?:\.\d+)?)[eE]([-+]?\d+)", s)
+        if m_e:
+            mant, exp = m_e.group(1), int(m_e.group(2))
+        else:
+            mant, exp = s, 0
+    dec = len(mant.split(".", 1)[1]) if "." in mant else 0
+    val = float(mant) * (10.0**exp)
+    media_unidad = 0.5 * (10.0 ** (exp - dec))
+    return val, media_unidad
+
+
+def _formatear_num(val: float) -> float:
+    if val == 0.0 or abs(val) >= 1e-4:
+        return round(val, 6)
+    return float(f"{val:.6g}")
 
 
 def _requiere_scipy():
@@ -49,9 +84,17 @@ def _normalizar_latex(texto: str) -> str:
         if s_nuevo == s:
             break
         s = s_nuevo
+    s = s.replace("−", "-")
     s = s.replace("≤", "<=").replace("≥", ">=").replace("≈", "=")
     s = s.replace(r"\approx", "=").replace(r"\leqslant", "<=").replace(r"\geqslant", ">=")
     s = s.replace(r"\leq", "<=").replace(r"\geq", ">=").replace(r"\le", "<=").replace(r"\ge", ">=")
+    s = s.replace("χ²", "chi2")
+    s = re.sub(r"chi2([₀-₉]+)", lambda m: "chi2_" + m.group(1).translate(_SUB_MAP), s)
+    s = re.sub(
+        r"10([⁻⁺]?[⁰-⁹]+)",
+        lambda m: f"10^{{{m.group(1).translate(_SUP_MAP)}}}",
+        s,
+    )
     return s
 
 
@@ -177,6 +220,7 @@ def _registrar(
     esperado: float | list[float],
     tol: float,
     tol_rel: float = TOL_REL_PROBABILIDAD,
+    media_unidad: float | None = None,
     spans_linea: dict[int, list[tuple[int, int]]] | None = None,
     span: tuple[int, int] | None = None,
 ) -> None:
@@ -194,18 +238,24 @@ def _registrar(
             (abs(r - e) / abs(e)) for r, e in zip(reportado, esperado, strict=True) if abs(e) > 0
         ]
         err_rel: float | None = max(rels) if rels else (0.0 if diff == 0.0 else None)
-        rep_out: Any = [round(r, 6) for r in reportado]
-        esp_out: Any = [round(e, 6) for e in esperado]
+        rep_out: Any = [_formatear_num(r) for r in reportado]
+        esp_out: Any = [_formatear_num(e) for e in esperado]
     else:
         esp_f = float(esperado)
         diff = abs(float(reportado) - esp_f)
         err_rel = (diff / abs(esp_f)) if abs(esp_f) > 0 else (0.0 if diff == 0.0 else None)
-        rep_out = round(float(reportado), 6)
-        esp_out = round(esp_f, 6)
+        rep_out = _formatear_num(float(reportado))
+        esp_out = _formatear_num(esp_f)
 
-    fallo_abs = diff > tol
+    # Redondeo consciente de los decimales reportados (R3.1 / U.6):
+    # cuando el valor se reporta con precisión más fina que `tol` (p. ej. 4+ decimales
+    # o notación científica) y |dif| <= media unidad del último dígito, es redondeo correcto.
+    redondeo_ok = (
+        media_unidad is not None and media_unidad < tol and diff <= media_unidad * (1.0 + 1e-9)
+    )
+    fallo_abs = False if redondeo_ok else (diff > tol)
     es_prob = tipo in _TIPOS_PROBABILIDAD
-    fallo_rel = es_prob and err_rel is not None and err_rel > tol_rel
+    fallo_rel = False if redondeo_ok else (es_prob and err_rel is not None and err_rel > tol_rel)
     if fallo_abs and fallo_rel:
         criterio_fallo: str | None = "absoluto y relativo"
     elif fallo_abs:
@@ -223,7 +273,7 @@ def _registrar(
             "expresion": expresion.strip(),
             "reportado": rep_out,
             "esperado": esp_out,
-            "diferencia": round(diff, 6),
+            "diferencia": _formatear_num(diff),
             "error_relativo": round(err_rel, 6) if err_rel is not None else None,
             "tol": tol,
             "tol_rel": tol_rel if es_prob else None,
@@ -321,18 +371,38 @@ def analizar_enunciados_texto(
     contexto_vars: dict[str, tuple[str, tuple[float, ...]]] = {}
     ultimo_binom_n: int | None = None
     hay_poisson_pregunta = False
+    tasa_contexto: float | None = None
 
-    pat_t = re.compile(rf"\bt\s*(?:_\s*\{{([^}}]+)\}}|\(\s*([^)]+)\s*\))\s*=\s*({_RE_NUM})")
+    pat_t = re.compile(rf"\bt\s*(?:_\s*\{{([^}}]+)\}}|\(\s*([^)]+)\s*\))\s*=\s*({_RE_NUM_VAL})")
     pat_chi_sub = re.compile(
         rf"(?:\\chi\^2|chi\^2|chi2|χ2)\s*_\s*\{{([^}}]+)\}}"
-        rf"(?:\s*\(\s*([01]?\.\d+)\s*\))?\s*=\s*({_RE_NUM})"
+        rf"(?:\s*\(\s*([01]?\.\d+)\s*\))?\s*=\s*({_RE_NUM_VAL})"
     )
     pat_chi_int = re.compile(
-        rf"(?:\\chi\^2|chi\^2|chi2|χ2)\s*_\s*(\d+)\s*\(\s*([01]?\.\d+)\s*\)\s*=\s*({_RE_NUM})"
+        rf"(?:\\chi\^2|chi\^2|chi2|χ2)\s*_\s*(\d+)\s*\(\s*([01]?\.\d+)\s*\)\s*=\s*({_RE_NUM_VAL})"
     )
-    pat_f = re.compile(rf"\b[Ff]\s*(?:_\s*\{{([^}}]+)\}}|\(\s*([^)]+)\s*\))\s*=\s*({_RE_NUM})")
-    pat_z = re.compile(rf"\bz\s*_\s*\{{?\s*(0?\.\d+)\s*\}}?\s*=\s*({_RE_NUM})")
-    pat_phi = re.compile(rf"(?:\\Phi|Phi|Φ)\s*\(\s*({_RE_NUM})\s*\)\s*=\s*({_RE_NUM})")
+    pat_f = re.compile(
+        rf"\b[Ff]\s*(?:_\s*\{{([^}}]+)\}}|\(\s*([^)]+)\s*\))\s*=\s*({_RE_NUM_VAL})"
+    )
+    pat_z = re.compile(rf"\bz\s*_\s*\{{?\s*(0?\.\d+)\s*\}}?\s*=\s*({_RE_NUM_VAL})")
+    pat_phi_comp = re.compile(
+        rf"\b1\s*-\s*(?:\\Phi|Phi|Φ)\s*\(\s*({_RE_NUM})\s*\)\s*=\s*({_RE_NUM_VAL})"
+    )
+    pat_phi = re.compile(rf"(?:\\Phi|Phi|Φ)\s*\(\s*({_RE_NUM})\s*\)\s*=\s*({_RE_NUM_VAL})")
+
+    pat_tasa_ctx = re.compile(r"\bi\s*=\s*(\d+(?:\.\d+)?)\s*(%|\\%)?")
+    pat_anualidad = re.compile(
+        r"(\\ddot\s*\{a\}|ä|\ba)\s*_\s*\{\s*(?:\\overline\s*\{(\d+)\}|(\d+))\s*\|\s*"
+        rf"(?:(\d+(?:\.\d+)?)\s*(%|\\\%)?)?\s*\}}\s*=\s*({_RE_NUM_VAL})"
+    )
+    pat_acum = re.compile(
+        r"\(\s*1\s*\+\s*(\d+(?:\.\d+)?)\s*(%|\\\%)?\s*\)\s*\^\s*\{?\s*([-+]?\d+(?:\.\d+)?)\s*\}?"
+        rf"\s*=\s*({_RE_NUM_VAL})"
+    )
+    pat_vn = re.compile(
+        r"\bv(?:\s*_\s*\{?\s*(\d+(?:\.\d+)?)\s*(%|\\\%)?\s*\}?)?"
+        rf"\s*\^\s*\{{?\s*(\d+(?:\.\d+)?)\s*\}}?\s*=\s*({_RE_NUM_VAL})"
+    )
 
     pat_def_binom = re.compile(
         r"(?:\b([A-Za-z][A-Za-z0-9_]*)\s*(?:\\sim|~)\s*)?"
@@ -352,21 +422,21 @@ def analizar_enunciados_texto(
     )
     pat_prob = re.compile(
         rf"(?:\\mathbb\s*\{{P\}}|P)\s*\(\s*([A-Za-z][A-Za-z0-9_]*)\s*(<=|>=|=|<|>)\s*"
-        rf"({_RE_NUM})\s*\)\s*=\s*(0?\.\d+|1(?:\.0+)?)"
+        rf"({_RE_NUM})\s*\)\s*=\s*({_RE_NUM_VAL})"
     )
     pat_prob_sub_p = re.compile(
         rf"(?:\\mathbb\s*\{{P\}}|P)\s*_\s*\{{?\s*p\s*=\s*({_RE_NUM})\s*\}}?\s*"
         rf"\(\s*([A-Za-z][A-Za-z0-9_]*)\s*(<=|>=|=|<|>)\s*"
-        rf"({_RE_NUM})\s*\)\s*=\s*(0?\.\d+|1(?:\.0+)?)"
+        rf"({_RE_NUM})\s*\)\s*=\s*({_RE_NUM_VAL})"
     )
     pat_cdf_poisson = re.compile(
         rf"\bF\s*_\s*\{{?\s*([A-Za-z][A-Za-z0-9_]*)\s*\}}?\s*"
-        rf"\(\s*({_RE_NUM})\s*;\s*({_RE_NUM})\s*\)\s*=\s*(0?\.\d+|1(?:\.0+)?)"
+        rf"\(\s*({_RE_NUM})\s*;\s*({_RE_NUM})\s*\)\s*=\s*({_RE_NUM_VAL})"
     )
     pat_prob_chi_inline = re.compile(
         rf"(?:\\mathbb\s*\{{P\}}|P)\s*\(\s*(?:\\chi\^2|chi\^2|chi2|χ2)\s*_\s*"
         rf"(?:\{{\s*\(?(\d+)\)?\s*\}}|\(?(\d+)\)?)\s*(<=|>=|<|>)\s*"
-        rf"({_RE_NUM})\s*\)\s*=\s*(0?\.\d+|1(?:\.0+)?)"
+        rf"({_RE_NUM})\s*\)\s*=\s*({_RE_NUM_VAL})"
     )
 
     for num_ln, ln in enumerate(lineas, start=1):
@@ -374,6 +444,14 @@ def analizar_enunciados_texto(
             contexto_vars.clear()
             ultimo_binom_n = None
             hay_poisson_pregunta = False
+            tasa_contexto = None
+
+        for m_i in pat_tasa_ctx.finditer(ln):
+            val_i = float(m_i.group(1))
+            if m_i.group(2):
+                val_i /= 100.0
+            if val_i > -1.0:
+                tasa_contexto = val_i
 
         if re.search(r"\bpoisson\b", ln, re.I):
             hay_poisson_pregunta = True
@@ -466,19 +544,33 @@ def analizar_enunciados_texto(
                     spans_linea=spans_linea, span=m.span(),
                 )
 
+        for m in pat_phi_comp.finditer(ln):
+            x_val = float(m.group(1))
+            rep, mu_rep = _parsear_num_y_media_unidad(m.group(2))
+            esp = float(sci_stats.norm.sf(x_val))
+            _registrar(
+                hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="phi_comp",
+                expresion=m.group(0), reportado=rep, esperado=esp, tol=tol, tol_rel=tol_rel,
+                media_unidad=mu_rep, spans_linea=spans_linea, span=m.span(),
+            )
+
         for m in pat_phi.finditer(ln):
-            x_val, rep = float(m.group(1)), float(m.group(2))
+            if any(a <= m.start() < b for a, b in spans_linea.get(num_ln, ())):
+                continue
+            x_val = float(m.group(1))
+            rep, mu_rep = _parsear_num_y_media_unidad(m.group(2))
             esp = float(sci_stats.norm.cdf(x_val))
             _registrar(
                 hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="phi",
                 expresion=m.group(0), reportado=rep, esperado=esp, tol=tol, tol_rel=tol_rel,
-                spans_linea=spans_linea, span=m.span(),
+                media_unidad=mu_rep, spans_linea=spans_linea, span=m.span(),
             )
 
         for m in pat_prob_sub_p.finditer(ln):
             p_sub = float(m.group(1))
             var_nom, op = m.group(2), m.group(3)
-            k_raw, rep_raw = float(m.group(4)), float(m.group(5))
+            k_raw = float(m.group(4))
+            rep_raw, mu_rep = _parsear_num_y_media_unidad(m.group(5))
             n_bin = _resolver_n_binomial_contexto(var_nom, contexto_vars, ultimo_binom_n)
             if n_bin is not None and 0.0 <= p_sub <= 1.0:
                 esp_p = _prob_discreta(sci_stats.binom(n_bin, p_sub), op, k_raw)
@@ -486,12 +578,14 @@ def analizar_enunciados_texto(
                     _registrar(
                         hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="prob_binomial",
                         expresion=m.group(0), reportado=rep_raw, esperado=esp_p,
-                        tol=tol, tol_rel=tol_rel, spans_linea=spans_linea, span=m.span(),
+                        tol=tol, tol_rel=tol_rel, media_unidad=mu_rep,
+                        spans_linea=spans_linea, span=m.span(),
                     )
 
         for m in pat_cdf_poisson.finditer(ln):
             var_nom = m.group(1)
-            k_raw, mu_val, rep_raw = float(m.group(2)), float(m.group(3)), float(m.group(4))
+            k_raw, mu_val = float(m.group(2)), float(m.group(3))
+            rep_raw, mu_rep = _parsear_num_y_media_unidad(m.group(4))
             es_pois_var = contexto_vars.get(var_nom, ("", ()))[0] in ("poisson", "poisson_sym")
             if (es_pois_var or hay_poisson_pregunta) and mu_val > 0.0:
                 esp_p = _prob_discreta(sci_stats.poisson(mu_val), "<=", k_raw)
@@ -499,24 +593,28 @@ def analizar_enunciados_texto(
                     _registrar(
                         hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="prob_poisson",
                         expresion=m.group(0), reportado=rep_raw, esperado=esp_p,
-                        tol=tol, tol_rel=tol_rel, spans_linea=spans_linea, span=m.span(),
+                        tol=tol, tol_rel=tol_rel, media_unidad=mu_rep,
+                        spans_linea=spans_linea, span=m.span(),
                     )
 
         for m in pat_prob_chi_inline.finditer(ln):
             df_val = int(m.group(1) or m.group(2))
-            op, x_val, rep_raw = m.group(3), float(m.group(4)), float(m.group(5))
+            op, x_val = m.group(3), float(m.group(4))
+            rep_raw, mu_rep = _parsear_num_y_media_unidad(m.group(5))
             if df_val >= 1:
                 esp_p = _prob_continua(sci_stats.chi2(df_val), op, x_val)
                 if esp_p is not None:
                     _registrar(
                         hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="prob_chi2",
                         expresion=m.group(0), reportado=rep_raw, esperado=esp_p,
-                        tol=tol, tol_rel=tol_rel, spans_linea=spans_linea, span=m.span(),
+                        tol=tol, tol_rel=tol_rel, media_unidad=mu_rep,
+                        spans_linea=spans_linea, span=m.span(),
                     )
 
         for m in pat_prob.finditer(ln):
             var_nom, op = m.group(1), m.group(2)
-            k_raw, rep_raw = float(m.group(3)), float(m.group(4))
+            k_raw = float(m.group(3))
+            rep_raw, mu_rep = _parsear_num_y_media_unidad(m.group(4))
             spec = contexto_vars.get(var_nom)
             if spec is None or spec[0] in ("binom_n", "poisson_sym"):
                 continue
@@ -534,7 +632,63 @@ def analizar_enunciados_texto(
                 _registrar(
                     hallazgos, vistos, fuente=fuente, linea=num_ln, tipo=tipo_p,
                     expresion=m.group(0), reportado=rep_raw, esperado=esp_p,
-                    tol=tol, tol_rel=tol_rel, spans_linea=spans_linea, span=m.span(),
+                    tol=tol, tol_rel=tol_rel, media_unidad=mu_rep,
+                    spans_linea=spans_linea, span=m.span(),
+                )
+
+        # Factores financieros (U.6): anualidad, (1+i)^n y v^n
+        for m in pat_anualidad.finditer(ln):
+            anticipada = m.group(1).strip() != "a"
+            n_val = int(m.group(2) or m.group(3))
+            if m.group(4) is not None:
+                i_val = float(m.group(4))
+                if m.group(5):
+                    i_val /= 100.0
+                tasa_contexto = i_val
+            else:
+                i_val = tasa_contexto
+            if i_val is not None and i_val > -1.0:
+                rep_raw, mu_rep = _parsear_num_y_media_unidad(m.group(6))
+                esp_a = anualidad(n_val, i_val, anticipada=anticipada)
+                _registrar(
+                    hallazgos, vistos, fuente=fuente, linea=num_ln,
+                    tipo="anualidad_anticipada" if anticipada else "anualidad",
+                    expresion=m.group(0), reportado=rep_raw, esperado=esp_a,
+                    tol=tol, tol_rel=tol_rel, media_unidad=mu_rep,
+                    spans_linea=spans_linea, span=m.span(),
+                )
+
+        for m in pat_acum.finditer(ln):
+            i_val = float(m.group(1))
+            if m.group(2):
+                i_val /= 100.0
+            n_exp = float(m.group(3))
+            if i_val > -1.0:
+                rep_raw, mu_rep = _parsear_num_y_media_unidad(m.group(4))
+                esp_ac = (1.0 + i_val) ** n_exp
+                _registrar(
+                    hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="factor_acumulacion",
+                    expresion=m.group(0), reportado=rep_raw, esperado=esp_ac,
+                    tol=tol, tol_rel=tol_rel, media_unidad=mu_rep,
+                    spans_linea=spans_linea, span=m.span(),
+                )
+
+        for m in pat_vn.finditer(ln):
+            if m.group(1) is not None:
+                i_val = float(m.group(1))
+                if m.group(2):
+                    i_val /= 100.0
+            else:
+                i_val = tasa_contexto
+            n_exp = float(m.group(3))
+            if i_val is not None and i_val > -1.0:
+                rep_raw, mu_rep = _parsear_num_y_media_unidad(m.group(4))
+                esp_v = (1.0 + i_val) ** (-n_exp)
+                _registrar(
+                    hallazgos, vistos, fuente=fuente, linea=num_ln, tipo="factor_descuento",
+                    expresion=m.group(0), reportado=rep_raw, esperado=esp_v,
+                    tol=tol, tol_rel=tol_rel, media_unidad=mu_rep,
+                    spans_linea=spans_linea, span=m.span(),
                 )
 
     # Intervalos exactos (por línea y respaldo por párrafo si se parte en varias líneas)

@@ -322,7 +322,7 @@ de 0.2).
 
 ### Ronda 3 (2026-12-05): tareas que salen de ella
 Ver `docs/pruebas_chat/ronda3_estmat_2026-12-05.md`. G.11 queda cumplida con esa auditoría.
-- [ ] R3.1 **`verificar-enunciados` sin falsos positivos:**
+- [x] R3.1 **`verificar-enunciados` sin falsos positivos:**
       - reconocer `1 − Φ(x) = v` y `1-\Phi(x)`;
       - leer notación científica (`1.87 \times 10^{-8}`);
       - si `|dif|` ≤ media unidad del último decimal reportado, es correcto, aunque el error
@@ -413,7 +413,7 @@ el criterio.
       *Acepta:* a_10 al 5 % = 7.7217; ä_10 al 5 % = 8.1078; i^(12) equivalente a 6 % efectivo =
       0.058411; un problema de Lagrange de libro con su λ; F = m·a con dimensiones homogéneas y
       E = m·v un error.
-- [ ] U.6 **`verificar-enunciados` general** (incluye R3.1):
+- [x] U.6 **`verificar-enunciados` general** (incluye R3.1):
       - además de distribuciones, recalcula factores financieros (`a_{\overline{n}|}`, `v^n`,
         `(1+i)^n`), Φ complementaria (`1 − Φ(x)`), notación científica y redondeo consciente de los
         decimales reportados;
