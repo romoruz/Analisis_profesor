@@ -148,10 +148,13 @@ de dónde sale. Anótalo en `fuente` y `nivel` del paso 5. Busca sobre todo:
   tal cual:** no inventes arquetipos nuevos. Así las probabilidades se pueden comparar entre
   corridas y chats. Solo agrega un arquetipo si aparece material que ninguno cubre, y anótalo en
   `supuestos.md`.
-- Si no existe, define de 6 a 14 **tipos de pregunta** a partir del temario y los ejercicios.
-  Un arquetipo es "lo que se practica" (p. ej. "Método del potencial: U, equilibrios,
-  estabilidad, retrato fase"), no un tema amplio. Escríbelos en `trabajo/<id>/materia.toml`
-  (plantilla en `materias/_plantilla/materia.toml`) con sus minutos estimados.
+- Si no existe, corre `python ap.py sugerir-arquetipos <id>` para generar un punto de partida
+  en `05_arquetipos_sugeridos.json` (grupos por similitud TF-IDF y términos característicos).
+  A partir de esa sugerencia y del temario, define de 6 a 14 **tipos de pregunta**, documentando
+  en `supuestos.md` qué grupos fusionaste o separaste. Un arquetipo es "lo que se practica"
+  (p. ej. "Método del potencial: U, equilibrios, estabilidad, retrato fase"), no un tema amplio.
+  Escríbelos en `trabajo/<id>/materia.toml` (plantilla en `materias/_plantilla/materia.toml`)
+  con sus minutos estimados.
 - **Perfil de la materia** (`perfil` en `materia.toml`): elige el que corresponda del Anexo A
   (`analisis`, `algebra`, `probabilidad_estadistica`, `optimizacion`, `ecuaciones_diferenciales`,
   `computacional`). Fija la rúbrica de dificultad por defecto y los verificadores sugeridos.
