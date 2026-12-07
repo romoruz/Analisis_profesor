@@ -442,6 +442,101 @@ def _parsear_p_enelexamen(texto_p: str) -> tuple[bool, float | None]:
     return False, _parsear_numero(limpio)
 
 
+_PAT_SOLUCIONES_SIM = re.compile(
+    r"\\section\*?\{[^}]*solucion[^}]*\}|\\label\{sec:solsim\}",
+    re.IGNORECASE,
+)
+_PAT_PREG_SIM = re.compile(
+    r"(?:\\item\[\s*\\textbf\{\s*P(\d+)\.?\s*\}\s*\]"
+    r"|\\textbf\{\s*P(\d+)\.?\s*\}"
+    r"|\\subsection\*?\{[^}]*\bP(\d+)\b[^}]*\})"
+)
+_PAT_INCISO_SIM = re.compile(r"(?:^|\s|\$)\(([a-z])\)")
+_PAT_ALFA_PARAM = re.compile(r"\\alpha\s*=\s*0?\.\d+")
+_PAT_RESULTADO_NUM_TEX = re.compile(
+    r"=\s*(?:"
+    r"\(\s*[+-]?\d+(?:\.\d+)?\s*[,;]\s*[+-]?\d+(?:\.\d+)?\s*\)"
+    r"|[+-]?\d+\.\d+(?:\s*(?:\\times|×)\s*10\^\s*\{?\s*[+-]?\d+\s*\}?|[eE][+-]?\d+)?"
+    r"|[+-]?\d+\s*(?:\\times|×)\s*10\^\s*\{?\s*[+-]?\d+\s*\}?"
+    r")"
+)
+
+
+def _extraer_resultados_numericos_tex(bloque: str) -> list[str]:
+    """Cuenta resultados numéricos calculados (`= decimal`, `= (a, b)` o notación científica)."""
+    s = bloque.replace("$", "").replace(r"\,", " ").replace(r"\;", " ").replace(r"\ ", " ")
+    s = s.replace(r"\approx", "=").replace("≈", "=").replace("−", "-")
+    s = _PAT_ALFA_PARAM.sub("", s)
+    return [m.group(0).strip() for m in _PAT_RESULTADO_NUM_TEX.finditer(s)]
+
+
+def _extraer_ejemplos_con_cuerpo(texto: str) -> list[tuple[str, str]]:
+    """Extrae pares `(fuente, cuerpo)` de cada entorno `\\begin{ejemplo}{fuente}`."""
+    patron = re.compile(r"\\begin\{ejemplo\}")
+    salida: list[tuple[str, str]] = []
+    for m in patron.finditer(texto):
+        res = _leer_grupo_llaves(texto, m.end())
+        if res is None:
+            continue
+        fuente, pos_cuerpo = res
+        fin = texto.find("\\end{ejemplo}", pos_cuerpo)
+        if fin == -1:
+            continue
+        salida.append((fuente, texto[pos_cuerpo:fin]))
+    return salida
+
+
+def _sin_verificar_en_simulado(texto: str, archivo: str) -> list[dict[str, Any]]:
+    """Detecta soluciones con resultados numéricos sin `\\verificado` en `cap_simulado.tex`."""
+    m_sol = _PAT_SOLUCIONES_SIM.search(texto)
+    if not m_sol:
+        return []
+    seccion = texto[m_sol.end() :]
+    marcas = list(_PAT_PREG_SIM.finditer(seccion))
+    if not marcas:
+        return []
+
+    hallados: list[dict[str, Any]] = []
+    for idx, m in enumerate(marcas):
+        num = m.group(1) or m.group(2) or m.group(3)
+        fin = marcas[idx + 1].start() if idx + 1 < len(marcas) else len(seccion)
+        cuerpo_p = seccion[m.end() : fin]
+        incisos = list(_PAT_INCISO_SIM.finditer(cuerpo_p))
+        if incisos:
+            for j, m_inc in enumerate(incisos):
+                letra = m_inc.group(1)
+                fin_inc = incisos[j + 1].start() if j + 1 < len(incisos) else len(cuerpo_p)
+                sub = cuerpo_p[m_inc.end() : fin_inc]
+                if _PATRON_VERIFICADO.search(sub):
+                    continue
+                nums = _extraer_resultados_numericos_tex(sub)
+                if nums:
+                    hallados.append(
+                        {
+                            "archivo": archivo,
+                            "origen": "cap_simulado",
+                            "referencia": f"P{num}({letra})",
+                            "n_resultados_numericos": len(nums),
+                            "resultados": nums[:6],
+                        }
+                    )
+        else:
+            if _PATRON_VERIFICADO.search(cuerpo_p):
+                continue
+            nums = _extraer_resultados_numericos_tex(cuerpo_p)
+            if nums:
+                hallados.append(
+                    {
+                        "archivo": archivo,
+                        "origen": "cap_simulado",
+                        "referencia": f"P{num}",
+                        "n_resultados_numericos": len(nums),
+                        "resultados": nums[:6],
+                    }
+                )
+    return hallados
+
+
 def validar_guia_completa(
     materia: str,
     raiz_trabajo: Path | None = None,
@@ -484,6 +579,7 @@ def validar_guia_completa(
     ids_inexistentes_set: set[str] = set()
     discrepancias_enel: list[dict[str, Any]] = []
     ejemplos_invalidos: list[dict[str, Any]] = []
+    sin_verificar: list[dict[str, Any]] = []
     n_enelexamen = 0
     n_ejemplos = 0
     n_verificado = 0
@@ -560,7 +656,7 @@ def validar_guia_completa(
                     f"(±{tolerancia})."
                 )
 
-        for (fuente_raw,) in _extraer_entornos_tex(limpio, "ejemplo", 1):
+        for fuente_raw, cuerpo_ej in _extraer_ejemplos_con_cuerpo(limpio):
             n_ejemplos += 1
             fuente_norm = fuente_raw.replace("\\_", "_").strip()
             citas_ej = extraer_ids_citados(fuente_norm)
@@ -581,6 +677,27 @@ def validar_guia_completa(
                 errores.append(
                     f"{ruta_tex.name}: ejemplo de examen `{fuente_norm}` no cita ningún ID válido."
                 )
+
+            if not _PATRON_VERIFICADO.search(cuerpo_ej):
+                parte_sol = (
+                    cuerpo_ej.split("\\solucion", 1)[1]
+                    if "\\solucion" in cuerpo_ej
+                    else cuerpo_ej
+                )
+                nums_ej = _extraer_resultados_numericos_tex(parte_sol)
+                if nums_ej:
+                    sin_verificar.append(
+                        {
+                            "archivo": ruta_tex.name,
+                            "origen": "ejemplo",
+                            "referencia": fuente_norm,
+                            "n_resultados_numericos": len(nums_ej),
+                            "resultados": nums_ej[:6],
+                        }
+                    )
+
+        if "simulado" in ruta_tex.stem.lower():
+            sin_verificar.extend(_sin_verificar_en_simulado(limpio, ruta_tex.name))
 
     ruta_10_json = trabajo_dir / "10_verificacion_guia.json"
     if ruta_10_json.is_file():
@@ -612,6 +729,13 @@ def validar_guia_completa(
             + "."
         )
 
+    n_res_sin_ver = sum(int(x["n_resultados_numericos"]) for x in sin_verificar)
+    if sin_verificar:
+        avisos.append(
+            f"Hay {len(sin_verificar)} bloque(s) con {n_res_sin_ver} resultado(s) numérico(s) "
+            "sin marca `\\verificado` (ver `sin_verificar`)."
+        )
+
     resultado: dict[str, Any] = {
         "materia": materia,
         "dir_completa": str(carpeta_tex),
@@ -622,6 +746,9 @@ def validar_guia_completa(
         "n_ejemplos": n_ejemplos,
         "n_verificado": n_verificado,
         "bloques_ok": bloques_ok,
+        "n_sin_verificar": len(sin_verificar),
+        "n_resultados_sin_verificar": n_res_sin_ver,
+        "sin_verificar": sin_verificar,
         "n_ids_citados": len(ids_citados_set),
         "ids_inexistentes": ids_inexistentes,
         "discrepancias_enelexamen": discrepancias_enel,

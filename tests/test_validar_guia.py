@@ -436,3 +436,80 @@ def test_validar_guia_completa_detecta_p_erronea_ids_inexistentes_y_exceso_verif
 
     shutil.rmtree(dir_c)
     assert main(["validar-guia", "mini", "--completa"]) == 1
+
+
+def test_r3_3_cobertura_verificacion_simulado_y_ejemplos(mini_dir: Path, tmp_path: Path):
+    """Criterio U.7 / R3.3: reporta resultados numéricos sin \\verificado en simulado y ejemplos."""
+    from analisis_profesor.validacion_guia import validar_guia_completa
+
+    raiz_trabajo, _carpeta, _modelo, dir_c, cap_01 = _preparar_guia_completa_base(
+        mini_dir, tmp_path
+    )
+    cap_01.write_text(
+        "\\begin{ejemplo}{propio}\n"
+        "Calcule la media.\n"
+        "\\solucion $\\bar x = 3.2500$. \\verificado\n"
+        "\\end{ejemplo}\n"
+        "\\begin{ejemplo}{Tarea (T1:1)}\n"
+        "Calcule el valor crítico.\n"
+        "\\solucion $t_{12, 0.95} = 1.7823$, margen $= 0.4512$.\n"
+        "\\end{ejemplo}\n"
+        "\\begin{ejemplo}{propio}\n"
+        "Demuestre que $X$ es suficiente.\n"
+        "\\solucion Por factorización $L = g(T,\\theta)h(x)$.\n"
+        "\\end{ejemplo}\n",
+        encoding="utf-8",
+    )
+    (dir_c / "cap_simulado.tex").write_text(
+        "\\chapter{Examen final simulado}\n"
+        "\\section{Soluciones del examen simulado}\\label{sec:solsim}\n"
+        "\\textbf{P1.} (a) $I_n = n$. (b) Sin cálculo numérico.\n\n"
+        "\\textbf{P4.} (a) $s_p^2 = 1.6125$. \\verificado "
+        "(b) $s_1^2/s_2^2 = 2.40$; IC $= (0.729, 8.82)$.\n\n"
+        "\\textbf{P5.} (a) $f_1/f_0 = e^{x-1/2}$. "
+        "(b) $k = 1.6449$; potencia $= 1 - \\Phi(k-1) = \\Phi(0.3551) = 0.6388$.\n",
+        encoding="utf-8",
+    )
+
+    res = validar_guia_completa("mini", raiz_trabajo=raiz_trabajo)
+    sin_ver = res["sin_verificar"]
+    refs = {(x["origen"], x["referencia"]) for x in sin_ver}
+    assert ("ejemplo", "Tarea (T1:1)") in refs
+    assert ("cap_simulado", "P4(b)") in refs
+    assert ("cap_simulado", "P5(b)") in refs
+    # Los verificados y los puramente simbólicos NO aparecen en sin_verificar
+    assert ("cap_simulado", "P4(a)") not in refs
+    assert ("cap_simulado", "P1(a)") not in refs
+    assert ("ejemplo", "propio") not in refs
+    assert res["n_sin_verificar"] == len(sin_ver)
+    assert res["n_resultados_sin_verificar"] >= 5
+
+
+@pytest.mark.real
+def test_r3_3_guia_claude_ronda3_detecta_p5b_sin_verificar(tmp_path: Path):
+    """Criterio Acepta R3.3 / U.7: en la guía real de Claude ronda 3, P5(b) sale sin verificar."""
+    import os
+
+    from analisis_profesor.validacion_guia import validar_guia_completa
+
+    ruta_env = os.environ.get("AP_ESTMAT_CLAUDE_R3")
+    origen = (
+        Path(ruta_env)
+        if ruta_env
+        else Path.home() / "Descargas" / "trabajo_estmat" / "estmat"
+    )
+    if not (origen / "entregables" / "guia_completa" / "cap_simulado.tex").is_file():
+        pytest.skip(f"No existe la guía real de Claude ronda 3 en {origen}")
+
+    raiz = tmp_path / "trabajo"
+    shutil.copytree(origen, raiz / "estmat")
+    res = validar_guia_completa("estmat", raiz_trabajo=raiz)
+    refs_sim = {
+        x["referencia"] for x in res["sin_verificar"] if x["origen"] == "cap_simulado"
+    }
+    assert "P5(b)" in refs_sim
+    p5b = next(
+        x for x in res["sin_verificar"]
+        if x["origen"] == "cap_simulado" and x["referencia"] == "P5(b)"
+    )
+    assert p5b["n_resultados_numericos"] >= 2
