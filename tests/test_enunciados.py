@@ -261,3 +261,18 @@ def test_u6_no_regresion_notacion_cientifica_cuantiles_y_falsos_positivos():
     assert len(res["items"]) == 3  # chi2 sci, F sci, \ddot a
     assert len(res["sin_verificar"]) == 2
     assert any("10^{-8}" in s["fragmento"] for s in res["sin_verificar"])
+
+    # Incisos, listas numeradas, negritas, segunda oración, cadenas `1 - P(...)` y `1 - Phi(k-1)`
+    texto2 = (
+        "## Pregunta 3\n"
+        "(a) $a_{\\overline{10}|0.05} = 7.80$.\n"
+        "1. **$a_{\\overline{10}|0.05} = 7.80$**\n"
+        "* $t_{12; 0.95} = 9.9999$.\n"
+        "Con $i = 0.05$. $v^{10} = 0.6500$.\n"
+        "Sea $X \\sim \\text{Bin}(10, 0.5)$: $P(X \\ge 1) = 1 - P(X = 0) = 0.9990$.\n"
+        "Simbólico: $1 - \\Phi(k - 1) = 0.6388$.\n"
+    )
+    res2 = analizar_enunciados_texto(texto2, fuente="prosa.md")
+    fallidos = [it for it in res2["items"] if not it["ok"]]
+    assert len(fallidos) == 4  # (a), 1., *, v^{10}
+    assert any("1 - \\Phi(k - 1)" in s["fragmento"] for s in res2["sin_verificar"])

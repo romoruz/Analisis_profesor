@@ -293,19 +293,32 @@ def _registrar(
 
 
 _PAT_SIMBOLO_DIST = re.compile(
-    r"(?:\\chi\^2|chi\^2|chi2|χ2|\b[tz]\s*_|\b[Ff]\s*_|(?:\\Phi|\bPhi|Φ)\s*\("
+    r"(?:\\chi\^2|chi\^2|chi2|χ2|\b[tz]\s*_|\b[Ff]\s*_"
+    r"|(?:(?<![.\d])\b1\s*-\s*)?(?:\\Phi|\bPhi|Φ)\s*\("
     r"|(?:\\mathbb\s*\{P\}|\bP)\s*(?:_|\()"
     r"|(?:\\ddot\s*(?:\{\s*a\s*\}|a)|ä|\ba)\s*_\s*\{\s*\\overline)"
 )
 
-_RE_PRE_ACOPLADO = re.compile(r"(?:\d|[.)*+/×-]|\\cdot|\\times)\s*$")
-_RE_POST_OP = re.compile(r"^\s*(?:[+*×/^]|\\cdot|\\times|-(?=\s*\d))")
+_RE_MARCADOR_INICIO = re.compile(r"^\s*(?:[-*+]|\([A-Za-z0-9]+\)|[A-Za-z0-9]+[.)])\s+$")
+_RE_INCISO_PRE = re.compile(r"(?:^|\s)\([A-Za-z0-9]+\)\s+$")
+_RE_PRE_ACOPLADO = re.compile(
+    r"(?:(?<=\d)\.|(?:\d|[)+/×-]|(?<!\*)\*(?!\*)|\\cdot|\\times)\s*)$"
+)
+_RE_POST_OP = re.compile(
+    r"^\s*(?:[+×/^]|(?<!\*)\*(?!\*)|\\cdot|\\times"
+    r"|-(?=\s*(?:\d|[(\\[Φ]|[A-Za-z0-9_]+\s*[(_^])))"
+)
 
 
 def _es_expresion_aislada(ln: str, start: int, end: int) -> bool:
     """Devuelve False si la coincidencia tiene coeficiente/operador delante o aritmética detrás."""
-    pref = ln[:start]
-    if not re.fullmatch(r"\s*-\s+", pref) and _RE_PRE_ACOPLADO.search(pref):
+    pref = re.sub(r"\*\*\s*$", "", ln[:start])
+    if (
+        pref
+        and not _RE_MARCADOR_INICIO.fullmatch(pref)
+        and not _RE_INCISO_PRE.search(pref)
+        and _RE_PRE_ACOPLADO.search(pref)
+    ):
         return False
     return not _RE_POST_OP.match(ln[end:])
 
