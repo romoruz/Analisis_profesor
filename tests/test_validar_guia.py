@@ -539,6 +539,23 @@ def test_r3_3_fixture_claude_ronda3_en_ci_y_casos_borde(mini_dir: Path, tmp_path
     assert ("cap_simulado", "P2(a)") not in refs2  # cubierto por \verificado al final de P2
     assert ("ejemplo", "propio") not in refs2  # datos solo en enunciado, solución simbólica
 
+    # Resultado al final de $...$ seguido de prosa + sublista itemize dentro de enumerate
+    (dir_c / "cap_simulado.tex").write_text(
+        "\\section{Soluciones}\n"
+        "\\begin{enumerate}\n"
+        "\\item \\textbf{Problema 1:}\n"
+        "\\begin{enumerate}\n"
+        "  \\item Supuestos:\n"
+        "  \\begin{itemize}\\item Independencia.\\item Normalidad.\\end{itemize}\n"
+        "  \\item Se obtiene $z = 1.96$ y se rechaza $H_0$.\n"
+        "\\end{enumerate}\n"
+        "\\end{enumerate}\n",
+        encoding="utf-8",
+    )
+    res3 = validar_guia_completa("mini", raiz_trabajo=raiz_trabajo)
+    refs3 = {(x["origen"], x["referencia"]) for x in res3["sin_verificar"]}
+    assert refs3 == {("cap_simulado", "P1(b)")}
+
 
 @pytest.mark.real
 def test_r3_3_guia_claude_ronda3_detecta_p5b_sin_verificar(tmp_path: Path):

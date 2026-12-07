@@ -462,7 +462,10 @@ _PAT_PARAM_NIVEL = re.compile(
 )
 _PAT_OPCION_CORCHETE = re.compile(r"\[[^\]]*=[^\]]*\]")
 _PAT_SUBINDICE_EQ = re.compile(r"_\{[^{}]*=[^{}]*\}")
-_FIN_NUM = r"(?![\s]*(?:[\d+\-*/^A-Za-z\\(\[]|\.\d))"
+_FIN_NUM = (
+    r"(?![\s]*(?:[\d+\-*/^A-Za-z(\[]|\.\d"
+    r"|\\(?!(?:text|mbox|quad|qquad|verificado)\b)))"
+)
 _PAT_RESULTADO_NUM_TEX = re.compile(
     r"=\s*(?:"
     r"[\(\[]\s*[+-]?\d+(?:\.\d+)?\s*[,;]\s*[+-]?\d+(?:\.\d+)?\s*[\)\]]"
@@ -482,7 +485,10 @@ _PAT_SOLUCION_MARCA = re.compile(
 
 def _extraer_resultados_numericos_tex(bloque: str) -> list[str]:
     """Cuenta resultados numéricos calculados (`= decimal`, intervalo, fracción, entero o sci)."""
-    s = bloque.replace("$", "").replace(r"\,", " ").replace(r"\;", " ").replace(r"\ ", " ")
+    s = re.sub(r"=\s*\$+", "= ", bloque)
+    s = re.sub(r"\$+\s*=", " =", s)
+    s = re.sub(r"\$\$|\$|\\\(|\\\)|\\\[|\\\]", " ; ", s)
+    s = s.replace(r"\,", " ").replace(r"\;", " ").replace(r"\ ", " ")
     for cmd in (r"\left", r"\right", r"\bigl", r"\bigr", r"\Bigl", r"\Bigr", r"\big", r"\Big"):
         s = s.replace(cmd, "")
     s = s.replace(r"\approx", "=").replace("≈", "=").replace("−", "-")
@@ -538,19 +544,46 @@ def _cierra_con_verificado(bloque: str) -> bool:
 def _partir_incisos_simulado(cuerpo_p: str) -> tuple[str, list[tuple[str, str]]]:
     """Separa incisos `(a), (b)...` en bloque de solución (enumerate anidado o inline)."""
     m_enum = re.search(r"\\begin\{enumerate\}(?:\[[^\]]*\])?", cuerpo_p)
-    if m_enum:
-        fin_enum = cuerpo_p.find("\\end{enumerate}", m_enum.end())
-        if fin_enum != -1:
-            interior = cuerpo_p[m_enum.end() : fin_enum]
-            items_m = list(re.finditer(r"\\item\b(?:\[[^\]]*\])?", interior))
-            if items_m:
-                pref = cuerpo_p[: m_enum.start()]
-                incisos: list[tuple[str, str]] = []
-                for idx, mi in enumerate(items_m):
-                    fin_i = items_m[idx + 1].start() if idx + 1 < len(items_m) else len(interior)
-                    letra = chr(ord("a") + idx)
-                    incisos.append((letra, interior[mi.end() : fin_i]))
-                return pref, incisos
+    tiene_inline_previo = bool(
+        m_enum
+        and any(
+            mc.group(1) == "a"
+            for mc in _PAT_INCISO_INLINE.finditer(cuerpo_p[: m_enum.start()])
+        )
+    )
+    if m_enum and not tiene_inline_previo:
+        pat_lista = re.compile(
+            r"\\(begin|end)\{(enumerate|itemize|description)\}|\\item\b(?:\[[^\]]*\])?"
+        )
+        prof_enum = 1
+        prof_sub = 0
+        pos_items: list[tuple[int, int]] = []
+        fin_enum = -1
+        for tok in pat_lista.finditer(cuerpo_p, m_enum.end()):
+            accion, env = tok.group(1), tok.group(2)
+            if accion == "begin":
+                if env == "enumerate":
+                    prof_enum += 1
+                else:
+                    prof_sub += 1
+            elif accion == "end":
+                if env == "enumerate":
+                    prof_enum -= 1
+                    if prof_enum == 0:
+                        fin_enum = tok.start()
+                        break
+                elif prof_sub > 0:
+                    prof_sub -= 1
+            elif prof_enum == 1 and prof_sub == 0:
+                pos_items.append((tok.start(), tok.end()))
+        if fin_enum != -1 and pos_items:
+            pref = cuerpo_p[: m_enum.start()]
+            incisos: list[tuple[str, str]] = []
+            for idx, (_ini, fin_tok) in enumerate(pos_items):
+                fin_i = pos_items[idx + 1][0] if idx + 1 < len(pos_items) else fin_enum
+                letra = chr(ord("a") + idx)
+                incisos.append((letra, cuerpo_p[fin_tok:fin_i]))
+            return pref, incisos
 
     cands = list(_PAT_INCISO_INLINE.finditer(cuerpo_p))
     secuenciales: list[re.Match[str]] = []
