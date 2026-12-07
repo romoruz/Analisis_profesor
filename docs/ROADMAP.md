@@ -310,10 +310,11 @@ de 0.2).
       - comparación contra las líneas base uniforme y "solo frecuencia".
 
       *Acepta:* test con `mini`; primer uso real con el final de estmat.
-- [ ] H.5 **Backtesting real** (adelanta la 4.3) con los 6 parciales de estmat: predecir cada
+- [x] H.5 **Backtesting real** (adelanta la 4.3) con los 6 parciales de estmat: predecir cada
       parcial con los anteriores (orden temporal) y puntuar contra las líneas base.
       *Acepta:* tabla de Brier y log score por parcial predicho, con su n; si el modelo no le gana
-      a la uniforme, se dice.
+      a la uniforme, se dice. (Implementado junto con U.8 en `backtesting.py` y
+      `docs/pruebas_chat/backtesting_2026-12-07.md`).
 - [ ] H.6 **Plan de estudio con evidencia** en `ap.py plan`: además del orden de cobertura
       (G.4), un calendario con práctica de recuperación diaria, repaso espaciado (cada tema al
       menos 2 veces, separadas ≥ 2 días) e intercalado de tipos en las últimas sesiones.
@@ -433,11 +434,13 @@ el criterio.
 - [x] U.7 **R3.3 cobertura de verificación de la guía completa** (como está escrita en la ronda 3).
 
 ### Lote U3: evidencia de que sirve
-- [ ] U.8 **H.5 backtesting real** con estmat (6 parciales + final 2023) y SD-II: predecir cada
+- [x] U.8 **H.5 backtesting real** con estmat (6 parciales + final 2023) y SD-II: predecir cada
       examen con los anteriores (orden temporal, sin fuga) y puntuar con Brier y log score contra
       uniforme, solo-frecuencia y "repetir el último examen".
       *Acepta:* tabla por examen con su n. Si el modelo no le gana a alguna línea base, se dice
-      en el README y en la bitácora; no se toca el modelo para que gane.
+      en el README y en la bitácora; no se toca el modelo para que gane. (`estmat` n=5 y `SD-II` n=2
+      en `docs/pruebas_chat/backtesting_2026-12-07.md` y `README.md`; el modelo pierde frente a
+      `frecuencia_laplace` en `MAE_u` en ambas materias y en LogScore en `SD-II`).
 - [ ] U.9 **H.6 plan con evidencia** (como está escrito).
 - [ ] U.10 **Prueba de generalidad con material público real** (no sintético), en `entrada/`,
       sin subir el material:

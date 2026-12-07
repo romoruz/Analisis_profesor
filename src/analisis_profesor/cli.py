@@ -140,6 +140,21 @@ def main(argv: list[str] | None = None) -> int:
     s_eval.add_argument(
         "--prediccion", default=None, help="ruta alternativa al JSON de predicción congelada"
     )
+    s_back = sub.add_parser(
+        "backtesting",
+        help="predice exámenes históricos sin fuga y compara contra líneas base (H.5 / U.8)",
+    )
+    s_back.add_argument("materia", help="id de la materia bajo trabajo/ (o --raiz)")
+    s_back.add_argument("--raiz", default="trabajo", help="carpeta raíz (defecto: trabajo)")
+    s_back.add_argument("--semilla", type=int, default=None, help="semilla base reproducible")
+    s_back.add_argument("--simulaciones", type=int, default=10_000, help="réplicas base (R)")
+    s_back.add_argument("--rejilla", type=int, default=2_000, help="réplicas por malla")
+    s_back.add_argument("--remuestras", type=int, default=10_000, help="réplicas bootstrap BCa")
+    s_back.add_argument(
+        "--restricciones-siempre",
+        action="store_true",
+        help="aplica [restricciones] incluso a exámenes de parcial distinto al configurado",
+    )
     s_con = sub.add_parser(
         "consenso",
         help="compara 2+ corridas por unidad y acuerdo de reciclaje -> 12_consenso.json",
@@ -554,6 +569,42 @@ def main(argv: list[str] | None = None) -> int:
             f"afirmaciones={af['cumplidas']}/{af['total']} "
             f"(indet={af['indeterminadas']})"
         )
+        return 0
+    if a.cmd == "backtesting":
+        from analisis_profesor.backtesting import backtesting_materia
+
+        try:
+            res = backtesting_materia(
+                a.materia,
+                raiz_trabajo=Path(a.raiz),
+                semilla=a.semilla,
+                n_simulaciones=a.simulaciones,
+                n_rejilla=a.rejilla,
+                n_remuestras=a.remuestras,
+                respetar_restricciones_fuera_objetivo=a.restricciones_siempre,
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        rm = res["resumen"]
+        etq = "exploratorio " if res["exploratorio"] else ""
+        print(
+            f"Backtesting ({a.materia}, {etq}n={res['n_examenes_evaluados']} exámenes evaluados, "
+            f"{res['n_arquetipos']} arqs, recorte log={res['recorte_log_score']}):"
+        )
+        for nom in ("modelo", "uniforme", "frecuencia_laplace", "ultimo_examen"):
+            br = rm[nom]["brier_arquetipos"]
+            ls = rm[nom]["log_score"]
+            extra = (
+                f", MAE_u={rm[nom]['mae_preguntas_unidad']['media']:.4f} "
+                f"IC={rm[nom]['mae_preguntas_unidad']['ic_bootstrap']}"
+                if "mae_preguntas_unidad" in rm[nom]
+                else ""
+            )
+            print(
+                f"  {nom:18s}: Brier={br['media']:.4f} IC={br['ic_bootstrap']}, "
+                f"Log={ls['media']:.4f} IC={ls['ic_bootstrap']}{extra}"
+            )
         return 0
     if a.cmd == "consenso":
         from analisis_profesor.consenso import calcular_consenso

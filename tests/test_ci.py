@@ -13,6 +13,7 @@ ARCHIVOS_SOLO_STDLIB = frozenset(
         "__init__.py",
         "acuerdo.py",
         "arquetipos.py",
+        "backtesting.py",
         "banco.py",
         "cli.py",
         "config.py",

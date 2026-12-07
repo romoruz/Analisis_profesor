@@ -83,3 +83,16 @@ verificadores reproducibles (`verificadores.py` + verificación numérica de enu
 | `docs/ROADMAP.md` | Historial de fases y pendientes |
 | `AGENTS.md` | Reglas de desarrollo y verificación para colaboradores |
 | `legacy/` | Análisis históricos (PL, SD-II) usados como regresión |
+
+## Validación histórica (backtesting sin fuga, H.5 / U.8)
+
+`ap.py backtesting <materia>` ordena los exámenes reales por fecha y predice cada examen desde el
+tercero usando únicamente exámenes previos como molde (conservando tareas completas bajo el supuesto
+de repetición entre semestres). Todos los promedios son **exploratorios ($n < 10$)** y se reportan
+tal como salieron, sin ajustar el modelo para ganar (detalle completo en
+[`docs/pruebas_chat/backtesting_2026-12-07.md`](docs/pruebas_chat/backtesting_2026-12-07.md)):
+
+| Materia | $n$ evaluados | Modelo (Brier / Log / MAE_u) | Uniforme ($N/K$) | Frec. Laplace | Último examen | Dónde NO gana el modelo |
+|---|---|---|---|---|---|---|
+| `estmat` (ronda 3) | 5 | 0.2179 / 0.6231 / 0.9191 | 0.2408 / 0.6748 / 0.9833 | 0.2377 / 0.8379 / **0.8637** | 0.5000 / 3.4544 / 1.3000 | Pierde frente a `frecuencia_laplace` en `MAE_u` promedio (`0.9191` vs `0.8637`) y en las 3 métricas en `P1_2025`. |
+| `SD-II` (`legacy`) | 2 | 0.1922 / 0.5740 / 0.4860 | 0.2100 / 0.6122 / 0.5000 | 0.1941 / **0.5706** / **0.4773** | 0.3500 / 2.4184 / 0.5000 | Pierde frente a `frecuencia_laplace` en LogScore (`0.5740` vs `0.5706`) y `MAE_u` (`0.4860` vs `0.4773`), y frente a `uniforme` en `P2_2026-10-19` (`3/4` preguntas fuera de `A..J`). |
