@@ -334,7 +334,7 @@ Ver `docs/pruebas_chat/ronda3_estmat_2026-12-05.md`. G.11 queda cumplida con esa
       puntos del molde lo son) con el método del mayor residuo, conservando el total y los
       `restricciones.puntos`.
       *Acepta:* ningún simulacro de estmat tiene puntos con decimales; el total es 100 y T = 20.
-- [ ] R3.3 **Cobertura de verificación de la guía completa:** `validar-guia --completa` cuenta los
+- [x] R3.3 **Cobertura de verificación de la guía completa:** `validar-guia --completa` cuenta los
       resultados numéricos en las soluciones de `cap_simulado.tex` y en los ejemplos sin
       `\verificado`, y los reporta como `sin_verificar`.
       *Acepta:* sobre la guía de Claude de la ronda 3 (fixture), la P5(b) aparece sin verificar.
@@ -421,7 +421,7 @@ el criterio.
 
       *Acepta:* los 3 falsos positivos de la ronda 3 pasan; los 2 binomiales del fixture siguen
       incorrectos; `a_{\overline{10}|0.05} = 7.7217` OK y `= 7.80` incorrecto.
-- [ ] U.7 **R3.3 cobertura de verificación de la guía completa** (como está escrita en la ronda 3).
+- [x] U.7 **R3.3 cobertura de verificación de la guía completa** (como está escrita en la ronda 3).
 
 ### Lote U3: evidencia de que sirve
 - [ ] U.8 **H.5 backtesting real** con estmat (6 parciales + final 2023) y SD-II: predecir cada
