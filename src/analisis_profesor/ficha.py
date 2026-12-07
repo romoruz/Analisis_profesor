@@ -404,6 +404,35 @@ def generar_ficha_tecnica(
             f"{_fmt_num(f_row['pct_puntos_acumulado'])} % | {p50_txt} |"
         )
 
+    sesiones_cal = (plan.get("calendario") or {}).get("sesiones") or []
+    if sesiones_cal:
+        lineas.extend(
+            [
+                "",
+                "### Calendario de estudio (recuperación, repaso espaciado e intercalado)",
+                "| Día | Estudio inicial | Recuperación sin solución | Intercalado |",
+                "|---|---|---|---|",
+            ]
+        )
+        for ses in sesiones_cal:
+            est_ini = [
+                str(a)
+                for b in ses.get("bloques", [])
+                if not b.get("sin_solucion")
+                for a in b.get("arquetipos", [])
+            ]
+            rec_sin = [
+                str(a)
+                for b in ses.get("bloques", [])
+                if b.get("sin_solucion")
+                for a in b.get("arquetipos", [])
+            ]
+            est_txt = ", ".join(dict.fromkeys(est_ini)) if est_ini else "—"
+            rec_txt = ", ".join(dict.fromkeys(rec_sin)) if rec_sin else "—"
+            inter_txt = "Sí" if ses.get("intercalado") else "No"
+            dia_lbl = f"{ses['dia']} ({ses['fecha']})" if ses.get("fecha") else str(ses["dia"])
+            lineas.append(f"| {dia_lbl} | {est_txt} | {rec_txt} | {inter_txt} |")
+
     lineas.extend(
         [
             "",
