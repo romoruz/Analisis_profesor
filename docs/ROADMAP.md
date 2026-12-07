@@ -442,7 +442,7 @@ el criterio.
       en `docs/pruebas_chat/backtesting_2026-12-07.md` y `README.md`; el modelo pierde frente a
       `frecuencia_laplace` en `MAE_u` en ambas materias y en LogScore en `SD-II`).
 - [x] U.9 **H.6 plan con evidencia** (como está escrito).
-- [ ] U.10 **Prueba de generalidad con material público real** (no sintético), en `entrada/`,
+- [x] U.10 **Prueba de generalidad con material público real** (no sintético), en `entrada/`,
       sin subir el material:
       - 3 cursos de áreas distintas con exámenes pasados y soluciones públicas (por ejemplo, MIT
         OpenCourseWare: un curso de economía, uno de física y uno de álgebra lineal o
@@ -452,13 +452,46 @@ el criterio.
         cuánto tardó y si `validar-guia` y `verificar-enunciados` pasan.
 
       *Acepta:* los 3 cursos llegan a `FICHA_TECNICA.md` sin editar código a mano; cada falla
-      encontrada se vuelve una tarea nueva en el roadmap.
+      encontrada se vuelve una tarea nueva en el roadmap. (Verificado en
+      `docs/pruebas_chat/generalidad_2026-12-07.md` con MIT OCW `14.01SC` economía, `8.012` física
+      y `18.06` álgebra lineal en modos COMPLETO y REDUCIDO; 3/3 pasan `validar-guia`; fallas
+      registradas como `U.10.1`–`U.10.9`).
 
 ### Lote U4: cierre
 - [ ] U.11 `docs/GUIA_NUEVA_MATERIA.md` (era la 8.3): de un zip a la ficha en 30 minutos, con un
       ejemplo de cada perfil.
 - [ ] U.12 Release `v1.0` con el kit como asset, tras U.1-U.10 en verde y el backtesting
       publicado (con sus límites) en el README.
+
+### Hallazgos de U.10 (tareas nuevas generadas, 2026-12-07)
+- [ ] U.10.1 **`ingesta` en inglés (tipos y parciales):** reconocer sufijos `_sol`, `_soln`,
+      `Answers` como `pauta` antes de clasificar `examen`, distinguir `quiz`/`midterm` (`P1`/`P2`/`P3`)
+      de `final`, y no clasificar hojas de ecuaciones ni inventar `P9` por tokens internos.
+- [ ] U.10.2 **`ingesta` fechas en inglés:** soportar nombres de meses en inglés (`March 1, 2010`,
+      `October 10th, 2007`, `December 15, 2008`) en `ingesta.py` para evitar 0 % de cobertura.
+- [ ] U.10.3 **Detección de fórmulas rasterizadas y matrices en PDF (`ingesta` / `segmentacion`):**
+      detectar páginas con alta proporción de imágenes/ecuaciones embebidas o tablas de matrices rotas,
+      homologar `necesita_transcripcion` entre `fitz` y `pdftotext`, y reconocer encabezados de
+      ítems en inglés (`Problem N`, `N. (XX points)`).
+- [ ] U.10.4 **Limpieza LaTeX y boilerplate inglés en TF-IDF (`arquetipos` / `similitud`):**
+      filtrar comandos estructurales LaTeX (`begin`, `end`, `pmatrix`, `frac`, `text`) y muletillas de
+      examen en inglés (`true`, `false`, `always`, `pts`, `multiple`, `choice`) antes de vectorizar.
+- [ ] U.10.5 **Guardia de calificaciones en `dificultad` / `ficha`:** no construir
+      `contra_calificaciones` ni imprimir `## 7. Tu desempeño` cuando `03_items.jsonl` no tenga
+      ningún `puntos_obtenidos` real (evitar comparar `05_etiquetas.csv.puntos` contra `puntos_max`).
+- [ ] U.10.6 **Falsos positivos de variables en `verificar-enunciados`:** no marcar asignaciones de
+      variables no probabilísticas (`P_0 = 40`, `P_w = 8`, `P_f = 8`, `t_b = 10` fuera de contextos
+      estadísticos) como cuantiles o *p-values* `sin_verificar`.
+- [ ] U.10.7 **Exámenes largos con `q > |K|` en `modelo.py`:** permitir configurar arquetipos
+      repetibles o muestreo con reemplazo controlado cuando un examen final tiene más preguntas que
+      arquetipos definidos (`8.012` `q=8 > 6`, `18.06` `q=9 > 6`) sin rechazar el 100 % de esos tamaños.
+- [ ] U.10.8 **Rendimiento de `modelo.py` en modo COMPLETO:** reemplazar llamadas escalares a
+      `np.random.Generator.choice(..., p=...)` en el lazo de rechazo por muestreo vectorizado o
+      alias/CDF en Python puro para evitar la penalización 5–8× observada frente al modo REDUCIDO.
+- [ ] U.10.9 **Ergonomía de `[unidades]`/`[grupos]`, `procedencia` por sección y `acuerdo`:**
+      aceptar nombres de `[unidades]` en `restricciones.a_lo_mas` sin obligar a duplicarlos en
+      `[grupos]`, calcular procedencia de `06_dificultad.json` solo sobre claves usadas de
+      `materia.toml`, y emitir aviso cuando Krippendorff `alpha = 0` se deba a baja varianza/prevalencia.
 
 ## Fase 3: Extracción y etiquetado de calidad
 
