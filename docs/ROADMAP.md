@@ -315,7 +315,7 @@ de 0.2).
       *Acepta:* tabla de Brier y log score por parcial predicho, con su n; si el modelo no le gana
       a la uniforme, se dice. (Implementado junto con U.8 en `backtesting.py` y
       `docs/pruebas_chat/backtesting_2026-12-07.md`).
-- [ ] H.6 **Plan de estudio con evidencia** en `ap.py plan`: además del orden de cobertura
+- [x] H.6 **Plan de estudio con evidencia** en `ap.py plan`: además del orden de cobertura
       (G.4), un calendario con práctica de recuperación diaria, repaso espaciado (cada tema al
       menos 2 veces, separadas ≥ 2 días) e intercalado de tipos en las últimas sesiones.
       *Acepta:* ningún tema aparece una sola vez; cada día tiene al menos un bloque de práctica
@@ -441,7 +441,7 @@ el criterio.
       en el README y en la bitácora; no se toca el modelo para que gane. (`estmat` n=5 y `SD-II` n=2
       en `docs/pruebas_chat/backtesting_2026-12-07.md` y `README.md`; el modelo pierde frente a
       `frecuencia_laplace` en `MAE_u` en ambas materias y en LogScore en `SD-II`).
-- [ ] U.9 **H.6 plan con evidencia** (como está escrito).
+- [x] U.9 **H.6 plan con evidencia** (como está escrito).
 - [ ] U.10 **Prueba de generalidad con material público real** (no sintético), en `entrada/`,
       sin subir el material:
       - 3 cursos de áreas distintas con exámenes pasados y soluciones públicas (por ejemplo, MIT

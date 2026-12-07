@@ -120,6 +120,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="multiplica puntos esperados por (1 + fracción perdida) si hay calificaciones",
     )
+    s_plan.add_argument(
+        "--dias", type=int, default=None, help="días del calendario de estudio (mínimo 3)"
+    )
+    s_plan.add_argument(
+        "--fecha-inicio", default="", help="fecha inicial AAAA-MM-DD para etiquetar días del plan"
+    )
     s_ficha = sub.add_parser("ficha", help="JSONs -> entregables/FICHA_TECNICA.md")
     s_ficha.add_argument("materia", help="id de la materia en trabajo/<id>/")
     s_vene = sub.add_parser(
@@ -496,11 +502,22 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         from analisis_profesor.plan import calcular_plan
 
-        res = calcular_plan(a.materia, ponderar_desempeno=a.ponderar_desempeno)
+        try:
+            res = calcular_plan(
+                a.materia,
+                ponderar_desempeno=a.ponderar_desempeno,
+                dias=a.dias,
+                fecha_inicio=a.fecha_inicio,
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        cal = res.get("calendario") or {}
         print(
             f"Plan de estudio guardado en trabajo/{a.materia}/11_plan.json "
             f"(R={res['n_simulaciones']}, horas={res['horas_totales']:.1f}, "
-            f"puntos_esp={res['total_puntos_esperados']:.1f}):"
+            f"puntos_esp={res['total_puntos_esperados']:.1f}, "
+            f"dias={cal.get('dias', 0)}):"
         )
         for f_row in res["filas"]:
             print(
@@ -508,6 +525,14 @@ def main(argv: list[str] | None = None) -> int:
                 f"(acum={f_row['horas_acumuladas']:.1f}h), "
                 f"{f_row['pct_puntos_acumulado']:.1f}% pts, "
                 f"P(>=50%)={f_row['p_al_menos_50_pct']:.1%}"
+            )
+        if cal:
+            d_tot = cal["dias"]
+            print(
+                f"  Calendario: {d_tot} días, mín. apariciones={cal['min_apariciones_tema']}, "
+                f"separación mín.={cal['min_separacion_real']} días, "
+                f"práctica sin solución={cal['dias_con_practica_sin_solucion']}/{d_tot} días, "
+                f"intercalado días={cal.get('dias_intercalados', [])}"
             )
         return 0
     if a.cmd == "ficha":

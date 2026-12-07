@@ -269,3 +269,144 @@ def test_plan_puntos_total_toml_y_ponderar_desempeno(
 
     monkeypatch.chdir(tmp_path)
     assert main(["plan", "mini", "--ponderar-desempeno"]) == 0
+
+
+def _verificar_invariantes_calendario(plan: dict, temas_esperados: set[str]) -> None:
+    cal = plan["calendario"]
+    sesiones = cal["sesiones"]
+    assert len(sesiones) == cal["dias"] >= 3
+    assert cal["dias_con_practica_sin_solucion"] == len(sesiones)
+
+    apariciones_reales: dict[str, list[int]] = {k: [] for k in temas_esperados}
+    for idx, ses in enumerate(sesiones, start=1):
+        assert ses["dia"] == idx
+        bloques = ses["bloques"]
+        assert any(b.get("sin_solucion") is True for b in bloques), f"Día {idx} sin práctica"
+        temas_dia = {str(a) for b in bloques for a in b.get("arquetipos", [])}
+        for k in temas_dia:
+            if k in apariciones_reales:
+                apariciones_reales[k].append(idx)
+
+    # Criterio Acepta H.6: ningún tema aparece una sola vez; separación >= 2 días
+    for k, ds in apariciones_reales.items():
+        assert len(ds) >= 2, f"Tema {k} aparece menos de 2 veces: {ds}"
+        for d1, d2 in zip(ds, ds[1:], strict=False):
+            assert d2 - d1 >= 2, f"Tema {k} separado < 2 días: {ds}"
+
+    # Últimas sesiones tienen intercalado de tipos cuando hay >= 4 tipos y >= 4 días
+    if len(temas_esperados) >= 4 and len(sesiones) >= 4:
+        ultimas = sesiones[-2:]
+        assert all(s["intercalado"] is True for s in ultimas)
+        for s in ultimas:
+            tipos_rec = {
+                a
+                for b in s["bloques"]
+                if b.get("sin_solucion")
+                for a in b.get("arquetipos", [])
+            }
+            assert len(tipos_rec) >= 2
+
+
+def test_h6_calendario_evidencia_varios_horizontes_y_python_aislado(
+    mini_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Criterio H.6 / U.9: práctica diaria sin solución, repaso espaciado >= 2d e intercalado."""
+    import json
+    import subprocess
+    import sys
+
+    from analisis_profesor.plan import calcular_plan, calcular_plan_desde_examenes
+
+    arqs = {k: (f"Tema {k}", 20.0) for k in ("A", "B", "C", "D", "E", "F")}
+    examenes = [["A", "B", "C", "D"], ["B", "C", "E", "F"]]
+
+    for dias_p in (3, 4, 6, 9, 14):
+        p = calcular_plan_desde_examenes(
+            examenes,
+            arquetipos=arqs,
+            dias=dias_p,
+            fecha_inicio="2026-04-01",
+            fecha_objetivo="2026-04-20",
+        )
+        _verificar_invariantes_calendario(p, set(arqs))
+        assert p["calendario"]["dias"] == dias_p
+        assert p["calendario"]["sesiones"][0]["fecha"] == "2026-04-01"
+
+    # Degenerado K = 1
+    p1 = calcular_plan_desde_examenes([["A"]], arquetipos={"A": ("A", 20.0)}, dias=5)
+    _verificar_invariantes_calendario(p1, {"A"})
+
+    with pytest.raises(ValueError, match="3 días"):
+        calcular_plan_desde_examenes(examenes, arquetipos=arqs, dias=2)
+
+    # CLI y python3 -I -S producen 11_plan.json idéntico byte a byte
+    raiz = tmp_path / "trabajo"
+    shutil.copytree(mini_dir, raiz / "mini")
+    calcular_dificultad("mini", raiz_trabajo=raiz, semilla=2026)
+    calcular_modelo("mini", raiz_trabajo=raiz, semilla=2026, n_simulaciones=300, n_rejilla=30)
+
+    p_def = calcular_plan("mini", raiz_trabajo=raiz)
+    _verificar_invariantes_calendario(p_def, {"A", "B", "C", "D", "E", "F"})
+
+    monkeypatch.chdir(tmp_path)
+    assert main(["plan", "mini", "--dias", "8", "--fecha-inicio", "2026-04-06"]) == 0
+    bytes_cli = (raiz / "mini" / "11_plan.json").read_bytes()
+    plan_cli = json.loads(bytes_cli.decode("utf-8"))
+    _verificar_invariantes_calendario(plan_cli, {"A", "B", "C", "D", "E", "F"})
+    assert plan_cli["calendario"]["dias"] == 8
+    assert plan_cli["calendario"]["sesiones"][-1]["fecha"] == "2026-04-13"
+
+    cmd_iso = [
+        sys.executable,
+        "-I",
+        "-S",
+        str(RAIZ / "ap.py"),
+        "plan",
+        "mini",
+        "--dias",
+        "8",
+        "--fecha-inicio",
+        "2026-04-06",
+    ]
+    proc1 = subprocess.run(cmd_iso, cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert proc1.returncode == 0, proc1.stderr
+    bytes_iso1 = (raiz / "mini" / "11_plan.json").read_bytes()
+
+    proc2 = subprocess.run(cmd_iso, cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert proc2.returncode == 0, proc2.stderr
+    assert (raiz / "mini" / "11_plan.json").read_bytes() == bytes_iso1
+
+    plan_iso = json.loads(bytes_iso1.decode("utf-8"))
+    _verificar_invariantes_calendario(plan_iso, {"A", "B", "C", "D", "E", "F"})
+    assert plan_iso["calendario"]["dias"] == 8
+    assert plan_iso["calendario"]["sesiones"][-1]["fecha"] == "2026-04-13"
+
+    calcular_plan(
+        "mini",
+        raiz_trabajo=raiz,
+        usar_numpy=False,
+        usar_scipy=False,
+        dias=8,
+        fecha_inicio="2026-04-06",
+    )
+    assert (raiz / "mini" / "11_plan.json").read_bytes() == bytes_iso1
+
+
+@pytest.mark.real
+def test_h6_calendario_en_datos_reales_estmat(tmp_path: Path):
+    """Verifica H.6 sobre datos reales de estmat (12 arquetipos)."""
+    import os
+
+    from analisis_profesor.plan import calcular_plan
+
+    origen = Path(
+        os.environ.get("AP_ESTMAT_RONDA3") or (Path.home() / "Descargas" / "trabajo" / "estmat")
+    )
+    if not (origen / "07_modelo.json").is_file():
+        pytest.skip(f"No existe corrida real de estmat en {origen}")
+
+    raiz = tmp_path / "trabajo"
+    shutil.copytree(origen, raiz / "estmat")
+    res = calcular_plan("estmat", raiz_trabajo=raiz)
+    arqs = set(leer_config_materia(raiz / "estmat")["arquetipos"])
+    _verificar_invariantes_calendario(res, arqs)

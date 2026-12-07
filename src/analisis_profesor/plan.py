@@ -1,9 +1,11 @@
-"""Plan de cobertura de estudio (`11_plan.json`) a partir del modelo y la dificultad."""
+"""Plan de cobertura de estudio (`11_plan.json`) con evidencia cognitiva (G.4 + H.6)."""
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,217 @@ from analisis_profesor.estadistica import intervalo_jeffreys
 from analisis_profesor.etiquetas import leer_etiquetas
 from analisis_profesor.modelo import _crear_rng, construir_cfg_desde_etiquetas, simula
 from analisis_profesor.procedencia import construir_procedencia
+
+
+def _resolver_n_dias(
+    n_arquetipos: int,
+    horas_totales: float,
+    *,
+    dias: int | None = None,
+    fecha_inicio: str = "",
+    fecha_objetivo: str = "",
+) -> int:
+    """Determina determinísticamente el número de días del calendario (mínimo 3)."""
+    if dias is not None:
+        d = int(dias)
+        if d < 3:
+            raise ValueError(
+                f"Se requieren al menos 3 días para repaso espaciado (>= 2 días), llegó dias={d}."
+            )
+        return d
+    ini = fecha_inicio.strip()
+    obj = fecha_objetivo.strip()
+    if ini and obj:
+        try:
+            delta = (date.fromisoformat(obj) - date.fromisoformat(ini)).days
+        except ValueError as exc:
+            raise ValueError(f"Fechas inválidas en calendario: {ini!r} -> {obj!r}") from exc
+        if delta >= 3:
+            return delta
+        raise ValueError(
+            f"Entre fecha_inicio={ini} y objetivo.fecha={obj} hay {delta} días (< 3 requeridos)."
+        )
+    return max(6, min(14, max(n_arquetipos + 2, math.ceil(horas_totales / 2.0))))
+
+
+def _dias_expanding_con_espaciado(d0: int, n_dias: int, d_fin: int) -> list[int]:
+    """Genera secuencia `[d0, ..., d_fin]` con saltos crecientes ≥ 2 días."""
+    dias = [d0]
+    paso = 2
+    actual = d0
+    while True:
+        siguiente = actual + paso
+        if siguiente > d_fin - 2:
+            break
+        dias.append(siguiente)
+        actual = siguiente
+        paso += 2
+    if d_fin not in dias:
+        dias.append(d_fin)
+    return dias
+
+
+def _construir_calendario_evidencia(
+    filas: Sequence[Mapping[str, Any]],
+    horas_totales: float,
+    *,
+    dias: int | None = None,
+    fecha_inicio: str = "",
+    fecha_objetivo: str = "",
+) -> dict[str, Any]:
+    """Genera calendario diario con práctica de recuperación, repaso espaciado e intercalado.
+
+    Fuente (H.6 / `docs/INVESTIGACION.md` §5): Dunlosky et al. (2013), *Improving Students'
+    Learning With Effective Learning Techniques* (PSPI 14(1):4-58): práctica de recuperación
+    diaria (`sin_solucion: true`, Roediger & Karpicke 2006), práctica distribuida con separación
+    >= 2 días (Cepeda et al. 2006) e intercalado en las sesiones finales (Rohrer & Taylor 2007).
+    """
+    orden_k = [str(f["arquetipo"]) for f in filas]
+    k_n = len(orden_k)
+    n_dias = _resolver_n_dias(
+        k_n,
+        horas_totales,
+        dias=dias,
+        fecha_inicio=fecha_inicio,
+        fecha_objetivo=fecha_objetivo,
+    )
+
+    fecha_base: date | None = None
+    if fecha_inicio.strip():
+        fecha_base = date.fromisoformat(fecha_inicio.strip())
+    elif fecha_objetivo.strip():
+        try:
+            fecha_base = date.fromisoformat(fecha_objetivo.strip()) - timedelta(days=n_dias)
+        except ValueError:
+            fecha_base = None
+
+    if k_n == 0:
+        return {
+            "dias": n_dias,
+            "separacion_minima_dias": 2,
+            "min_apariciones_tema": 0,
+            "min_separacion_real": 0,
+            "dias_con_practica_sin_solucion": 0,
+            "sesiones": [],
+        }
+
+    n_inter = 1 if n_dias == 3 else min(max(2, n_dias // 3), max(1, n_dias - 2))
+    d_tail_ini = n_dias - n_inter + 1
+
+    intro_por_dia: dict[int, list[str]] = {d: [] for d in range(1, n_dias + 1)}
+    apariciones: dict[str, list[int]] = {}
+
+    if n_dias == 3 or k_n == 1:
+        for k in orden_k:
+            intro_por_dia[1].append(k)
+            d_rep = n_dias
+            if k_n == 1:
+                dias_k = list(range(1, n_dias + 1, 2))
+                if len(dias_k) < 2 and n_dias not in dias_k and n_dias - dias_k[-1] >= 2:
+                    dias_k.append(n_dias)
+                apariciones[k] = dias_k
+            else:
+                apariciones[k] = [1, d_rep]
+    else:
+        d_intro_max = max(2, min(k_n, n_dias - 2))
+        for idx, k in enumerate(orden_k):
+            d0 = 1 + (idx % d_intro_max)
+            intro_por_dia[d0].append(k)
+            # Último día de la cola [d_tail_ini..n_dias] con misma paridad que d0 (sep >= 2)
+            cands_fin = [d for d in range(d_tail_ini, n_dias + 1) if (d - d0) % 2 == 0]
+            d_fin = cands_fin[-1] if cands_fin else (n_dias - (n_dias - d0) % 2)
+            apariciones[k] = _dias_expanding_con_espaciado(d0, n_dias, d_fin)
+
+    # Garantiza que todo día 1..n_dias tenga recuperación con temas (respetando separación >= 2)
+    temas_por_dia: dict[int, list[str]] = {d: [] for d in range(1, n_dias + 1)}
+    for k in orden_k:
+        for d in apariciones[k]:
+            temas_por_dia[d].append(k)
+
+    for d in range(1, n_dias + 1):
+        if temas_por_dia[d]:
+            continue
+        for k in orden_k:
+            ds_k = apariciones[k]
+            if ds_k[0] < d and all(abs(d - x) >= 2 for x in ds_k):
+                ds_k.append(d)
+                ds_k.sort()
+                temas_por_dia[d].append(k)
+                break
+
+    sesiones: list[dict[str, Any]] = []
+    for d in range(1, n_dias + 1):
+        intro_d = intro_por_dia[d]
+        todos_d = temas_por_dia[d]
+        repasos_d = [k for k in todos_d if k not in intro_d]
+        es_tail = d >= d_tail_ini
+
+        bloques: list[dict[str, Any]] = []
+        if intro_d:
+            bloques.append(
+                {
+                    "tipo": "estudio_inicial",
+                    "arquetipos": intro_d,
+                    "sin_solucion": False,
+                    "descripcion": "Conceptos y ejemplos guiados del bloque.",
+                }
+            )
+        if es_tail:
+            bloques.append(
+                {
+                    "tipo": "practica_intercalada",
+                    "arquetipos": todos_d,
+                    "sin_solucion": True,
+                    "intercalado": True,
+                    "descripcion": "Problemas mezclados de varios tipos sin ver solución.",
+                }
+            )
+        elif repasos_d or intro_d:
+            lista_rec = repasos_d + [k for k in intro_d if k not in repasos_d]
+            bloques.append(
+                {
+                    "tipo": "repaso_espaciado" if repasos_d else "practica_recuperacion",
+                    "arquetipos": lista_rec,
+                    "sin_solucion": True,
+                    "intercalado": len(lista_rec) > 1,
+                    "descripcion": "Práctica de recuperación a libro cerrado sin solución.",
+                }
+            )
+        else:
+            bloques.append(
+                {
+                    "tipo": "practica_recuperacion",
+                    "arquetipos": [],
+                    "sin_solucion": True,
+                    "intercalado": False,
+                    "descripcion": "Autoevaluación rápida sin solución de errores previos.",
+                }
+            )
+
+        sesion: dict[str, Any] = {
+            "dia": d,
+            "intercalado": bool(es_tail and (len(todos_d) >= 2 or k_n < 2)),
+            "bloques": bloques,
+        }
+        if fecha_base is not None:
+            sesion["fecha"] = (fecha_base + timedelta(days=d - 1)).isoformat()
+        sesiones.append(sesion)
+
+    min_apariciones = min(len(ds) for ds in apariciones.values())
+    seps = [d2 - d1 for ds in apariciones.values() for d1, d2 in zip(ds, ds[1:], strict=False)]
+    min_sep = min(seps) if seps else 0
+    dias_practica = sum(1 for s in sesiones if any(b["sin_solucion"] for b in s["bloques"]))
+
+    return {
+        "dias": n_dias,
+        "separacion_minima_dias": 2,
+        "min_apariciones_tema": min_apariciones,
+        "min_separacion_real": min_sep,
+        "dias_con_practica_sin_solucion": dias_practica,
+        "dias_intercalados": [s["dia"] for s in sesiones if s["intercalado"]],
+        "apariciones_por_tema": apariciones,
+        "sesiones": sesiones,
+    }
 
 
 def _resolver_horas_estudio(
@@ -62,6 +275,9 @@ def calcular_plan_desde_examenes(
     ponderar_desempeno: bool = False,
     nivel_ic: float = 0.90,
     usar_scipy: bool | None = None,
+    dias: int | None = None,
+    fecha_inicio: str = "",
+    fecha_objetivo: str = "",
 ) -> dict[str, Any]:
     """Calcula el plan voraz de cobertura sobre exámenes simulados.
 
@@ -171,6 +387,13 @@ def calcular_plan_desde_examenes(
             }
         )
 
+    calendario = _construir_calendario_evidencia(
+        filas,
+        round(horas_acum, 2),
+        dias=dias,
+        fecha_inicio=fecha_inicio,
+        fecha_objetivo=fecha_objetivo,
+    )
     return {
         "n_simulaciones": n_sim,
         "nivel_ic": nivel_ic,
@@ -178,6 +401,7 @@ def calcular_plan_desde_examenes(
         "total_puntos_esperados": round(total_pts_esp, 2),
         "horas_totales": round(horas_acum, 2),
         "filas": filas,
+        "calendario": calendario,
     }
 
 
@@ -253,6 +477,8 @@ def calcular_plan(
     ponderar_desempeno: bool = False,
     usar_numpy: bool | None = None,
     usar_scipy: bool | None = None,
+    dias: int | None = None,
+    fecha_inicio: str = "",
 ) -> dict[str, Any]:
     """Calcula y guarda `trabajo/<materia>/11_plan.json` desde modelo y dificultad.
 
@@ -324,6 +550,9 @@ def calcular_plan(
         fraccion_perdida_por_arquetipo=frac_perdida,
         ponderar_desempeno=ponderar_desempeno,
         usar_scipy=usar_scipy,
+        dias=dias,
+        fecha_inicio=fecha_inicio,
+        fecha_objetivo=str((cfg_materia.get("objetivo") or {}).get("fecha") or ""),
     )
 
     n_molde = int(mod.get("n_examenes_molde", 0))
