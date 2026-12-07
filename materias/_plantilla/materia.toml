@@ -6,7 +6,7 @@ profesor = "Apellido"
 semestre = "Otoño 2026"          # "2026-II", "Otoño 2026", "Primavera 2027"
 perfil = "general"                   # general | analisis | algebra | probabilidad_estadistica
                                      # | optimizacion | ecuaciones_diferenciales | computacional
-                                     # | fisica | ciencias (Anexo A)
+                                     # | fisica | ciencias | economia | actuaria (Anexo A)
 
 [objetivo]
 parcial = "P2"                   # "P1", "P2", "P3", "final"

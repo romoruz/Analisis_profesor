@@ -322,7 +322,7 @@ de 0.2).
 
 ### Ronda 3 (2026-12-05): tareas que salen de ella
 Ver `docs/pruebas_chat/ronda3_estmat_2026-12-05.md`. G.11 queda cumplida con esa auditoría.
-- [ ] R3.1 **`verificar-enunciados` sin falsos positivos:**
+- [x] R3.1 **`verificar-enunciados` sin falsos positivos:**
       - reconocer `1 − Φ(x) = v` y `1-\Phi(x)`;
       - leer notación científica (`1.87 \times 10^{-8}`);
       - si `|dif|` ≤ media unidad del último decimal reportado, es correcto, aunque el error
@@ -334,7 +334,7 @@ Ver `docs/pruebas_chat/ronda3_estmat_2026-12-05.md`. G.11 queda cumplida con esa
       puntos del molde lo son) con el método del mayor residuo, conservando el total y los
       `restricciones.puntos`.
       *Acepta:* ningún simulacro de estmat tiene puntos con decimales; el total es 100 y T = 20.
-- [ ] R3.3 **Cobertura de verificación de la guía completa:** `validar-guia --completa` cuenta los
+- [x] R3.3 **Cobertura de verificación de la guía completa:** `validar-guia --completa` cuenta los
       resultados numéricos en las soluciones de `cap_simulado.tex` y en los ejemplos sin
       `\verificado`, y los reporta como `sin_verificar`.
       *Acepta:* sobre la guía de Claude de la ronda 3 (fixture), la P5(b) aparece sin verificar.
@@ -392,14 +392,14 @@ el criterio.
       al menos 8 de los 12 arquetipos aprobados (pureza ≥ 0.6 por grupo, reportada).
 
 ### Lote U2: rigor por área
-- [ ] U.4 **Perfiles `economia` y `actuaria`** (Anexo A y `PERFILES_RASGOS`):
+- [x] U.4 **Perfiles `economia` y `actuaria`** (Anexo A y `PERFILES_RASGOS`):
       - `economia`: `optimizacion_restringida` (Lagrange/KKT), `estatica_comparativa`,
         `equilibrio`, `interpretacion_economica`;
       - `actuaria`: `matematicas_financieras` (VP, anualidades, tasas), `tablas_vida`,
         `modelos_perdida`, `reservas`.
 
       Con sus anclas 0-2 escritas en el Anexo A.
-- [ ] U.5 **Verificadores por área** en `verificadores.py`, contra valores de libro citados en el
+- [x] U.5 **Verificadores por área** en `verificadores.py`, contra valores de libro citados en el
       docstring:
       - **finanzas y actuaría:** `valor_presente`, `anualidad` (vencida/anticipada, a_n e ä_n),
         `tasa_equivalente` (nominal/efectiva, i^(m)/d^(m)), `esperanza_vida` y `anualidad_vida` a
@@ -413,7 +413,7 @@ el criterio.
       *Acepta:* a_10 al 5 % = 7.7217; ä_10 al 5 % = 8.1078; i^(12) equivalente a 6 % efectivo =
       0.058411; un problema de Lagrange de libro con su λ; F = m·a con dimensiones homogéneas y
       E = m·v un error.
-- [ ] U.6 **`verificar-enunciados` general** (incluye R3.1):
+- [x] U.6 **`verificar-enunciados` general** (incluye R3.1):
       - además de distribuciones, recalcula factores financieros (`a_{\overline{n}|}`, `v^n`,
         `(1+i)^n`), Φ complementaria (`1 − Φ(x)`), notación científica y redondeo consciente de los
         decimales reportados;
@@ -421,7 +421,7 @@ el criterio.
 
       *Acepta:* los 3 falsos positivos de la ronda 3 pasan; los 2 binomiales del fixture siguen
       incorrectos; `a_{\overline{10}|0.05} = 7.7217` OK y `= 7.80` incorrecto.
-- [ ] U.7 **R3.3 cobertura de verificación de la guía completa** (como está escrita en la ronda 3).
+- [x] U.7 **R3.3 cobertura de verificación de la guía completa** (como está escrita en la ronda 3).
 
 ### Lote U3: evidencia de que sirve
 - [ ] U.8 **H.5 backtesting real** con estmat (6 parciales + final 2023) y SD-II: predecir cada

@@ -487,7 +487,22 @@ Score = 10 · Σ peso·(x − base) / Σ peso·(máx − base).
 | `computacional` | `algoritmo`, `complejidad` | ejecutar el código con casos de prueba |
 | `fisica` | `modelado_fisico`, `analisis_dimensional` | análisis dimensional, límites asintóticos, integración numérica / EDO (`verificadores`) |
 | `ciencias` | `modelado_experimental`, `interpretacion_datos` | conservación/estequiometría, balances, ajuste y chequeo numérico |
+| `economia` | `optimizacion_restringida`, `estatica_comparativa`, `equilibrio`, `interpretacion_economica` | optimización restringida (Lagrange/KKT), verificación de equilibrio (`verificadores`) |
+| `actuaria` | `matematicas_financieras`, `tablas_vida`, `modelos_perdida`, `reservas` | valor presente, anualidades, tasas equivalentes, tablas de vida (`verificadores`) |
 | `general` | *(ninguno; solo rúbrica base)* | cálculo simbólico/numérico o verificación acorde al curso |
+
+**Anclas 0-2 para `economia` y `actuaria`:**
+
+- `economia`:
+  - `optimizacion_restringida`: 0 sin restricción o directa; 1 Lagrange con restricción de igualdad y solución interior; 2 KKT con desigualdades, soluciones de esquina o varias restricciones.
+  - `estatica_comparativa`: 0 sin cambio de parámetros; 1 signo de derivada o elasticidad respecto a un parámetro; 2 descomposición completa (p. ej. Slutsky, teorema de la envolvente o matriz de impactos).
+  - `equilibrio`: 0 no aplica o agente aislado; 1 equilibrio parcial o estratégico básico (oferta-demanda, Cournot/Bertrand simple); 2 equilibrio general, secuencial, con incertidumbre o múltiples equilibrios.
+  - `interpretacion_economica`: 0 solo cálculo formal; 1 interpretar un resultado o multiplicador ($\lambda$, elasticidad); 2 discusión de bienestar, eficiencia, fallas de mercado o política económica.
+- `actuaria`:
+  - `matematicas_financieras`: 0 sin flujo financiero o tasa simple; 1 valor presente, tasas equivalentes o anualidad estándar ($a_{\overline{n}|}$, $\ddot{a}_{\overline{n}|}$); 2 flujos variables, diferidos, amortización o bonos con varias tasas.
+  - `tablas_vida`: 0 no usa tabla de vida; 1 probabilidades de supervivencia/mortalidad ($_{t}p_x$, $_{t}q_x$) o esperanza $e_x$; 2 funciones conmutativas, seguros/anualidades contingentes ($A_x$, $\ddot{a}_x$) o varias vidas.
+  - `modelos_perdida`: 0 sin variable aleatoria de severidad/frecuencia; 1 distribución de severidad o frecuencia individual (deducible o límite simple); 2 modelo colectivo compuesto ($S = \sum_{i=1}^N X_i$), reaseguro o riesgo de ruina.
+  - `reservas`: 0 no calcula prima neta ni reserva; 1 prima neta única o nivelada por principio de equivalencia; 2 reserva matemática ($_{t}V_x$) prospectiva/retrospectiva, recursión de Thiele o modificación de gastos.
 
 ## Anexo B: Bloom revisado y Webb DOK (resumen operativo)
 

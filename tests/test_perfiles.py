@@ -111,6 +111,24 @@ def test_perfil_probabilidad_estadistica_agrega_rasgos_y_plantilla_etiquetas(
             "ciencias",
             {"modelado_experimental": (0.8, 0, 2), "interpretacion_datos": (0.8, 0, 2)},
         ),
+        (
+            "economia",
+            {
+                "optimizacion_restringida": (0.8, 0, 2),
+                "estatica_comparativa": (0.8, 0, 2),
+                "equilibrio": (0.8, 0, 2),
+                "interpretacion_economica": (0.8, 0, 2),
+            },
+        ),
+        (
+            "actuaria",
+            {
+                "matematicas_financieras": (0.8, 0, 2),
+                "tablas_vida": (0.8, 0, 2),
+                "modelos_perdida": (0.8, 0, 2),
+                "reservas": (0.8, 0, 2),
+            },
+        ),
         ("general", {}),
     ],
 )
@@ -126,6 +144,53 @@ def test_todos_los_perfiles_anexo_a(
     cfg = leer_config_materia(carpeta)
     assert cfg["perfil"] == perfil
     assert cfg["rasgos"] == {**RASGOS_POR_DEFECTO, **extras}
+
+
+def test_perfiles_economia_y_actuaria_anexo_a_y_plantilla(tmp_path: Path):
+    """Criterio U.4: perfiles economia y actuaria en PERFILES_RASGOS, plantilla y Anexo A."""
+    proto = (RAIZ / "PROTOCOLO.md").read_text(encoding="utf-8")
+    for rasgo in (
+        "optimizacion_restringida",
+        "estatica_comparativa",
+        "equilibrio",
+        "interpretacion_economica",
+        "matematicas_financieras",
+        "tablas_vida",
+        "modelos_perdida",
+        "reservas",
+    ):
+        assert rasgo in proto
+
+    raiz = tmp_path / "trabajo"
+    for perfil, cols_esp in (
+        (
+            "economia",
+            (
+                "optimizacion_restringida",
+                "estatica_comparativa",
+                "equilibrio",
+                "interpretacion_economica",
+            ),
+        ),
+        (
+            "actuaria",
+            ("matematicas_financieras", "tablas_vida", "modelos_perdida", "reservas"),
+        ),
+    ):
+        carpeta = raiz / perfil
+        carpeta.mkdir(parents=True)
+        (carpeta / "materia.toml").write_text(
+            f'id = "{perfil}"\nperfil = "{perfil}"\n', encoding="utf-8"
+        )
+        escribir_jsonl(
+            carpeta / "03_items.jsonl",
+            [Item(id="T1:1", documento_id="T1", tipo_doc="tarea", numero="1", texto="Ejercicio")],
+        )
+        ruta_csv = generar_plantilla_etiquetas(perfil, raiz_trabajo=raiz)
+        with open(ruta_csv, encoding="utf-8", newline="") as f:
+            cols = list(csv.DictReader(f).fieldnames or [])
+        for col in cols_esp:
+            assert col in cols
 
 
 def test_rasgos_explicito_anula_perfil_y_perfil_desconocido_falla(tmp_path: Path):

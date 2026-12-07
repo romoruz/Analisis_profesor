@@ -186,3 +186,93 @@ def test_reporta_posibles_valores_sin_verificar_y_tol_relativa_probabilidades():
     sin_ver = analisis["sin_verificar"]
     assert len(sin_ver) == 2
     assert all(s["linea"] == 2 for s in sin_ver)
+
+
+def test_r3_1_tres_falsos_positivos_ronda3_pasan():
+    """Criterio Acepta R3.1 / U.6: los 3 casos de la bitácora de ronda 3 pasan como correctos."""
+    from analisis_profesor.enunciados import analizar_enunciados_texto
+
+    texto = (
+        "## Pregunta 1\n"
+        "- Unicode: 1 − Φ(5.5023) ≈ 1.87 × 10⁻⁸ y 1 − Φ(1.8985) = 0.0288.\n"
+        "- LaTeX: $1 - \\Phi(5.5023) \\approx 1.87 \\times 10^{-8}$ y "
+        "$1 - \\Phi(1.8985) = 0.0288$.\n"
+        "- Redondeo cola chi2: P(χ²₈₀ ≤ 40) = 0.0001 y "
+        "$\\mathbb{P}(\\chi^2_{80} \\le 40) = 0.0001$.\n"
+    )
+    res = analizar_enunciados_texto(texto, fuente="ronda3.md")
+    assert len(res["items"]) == 6
+    assert all(it["ok"] for it in res["items"]), [it for it in res["items"] if not it["ok"]]
+    assert res["sin_verificar"] == []
+
+
+def test_u6_factores_financieros_y_errores():
+    """Criterio Acepta U.6: a_{10|0.05} = 7.7217 OK y = 7.80 incorrecto, más v^n y (1+i)^n."""
+    from analisis_profesor.enunciados import analizar_enunciados_texto
+
+    texto = (
+        "## Pregunta 1 (Actuaría)\n"
+        "Con tasa efectiva $i = 0.05$:\n"
+        "- Anualidad vencida correcta: $a_{\\overline{10}|0.05} = 7.7217$.\n"
+        "- Anualidad vencida errónea: $a_{\\overline{10}|0.05} = 7.80$.\n"
+        "- Anualidad anticipada correcta: $\\ddot{a}_{\\overline{10}|0.05} = 8.1078$.\n"
+        "- Acumulación correcta: $(1 + 0.05)^{10} = 1.6289$.\n"
+        "- Acumulación errónea: $(1 + 0.05)^{10} = 1.7000$.\n"
+        "- Factor de descuento correcto: $v^{10} = 0.6139$.\n"
+        "- Factor de descuento erróneo: $v^{10} = 0.6500$.\n"
+    )
+    res = analizar_enunciados_texto(texto, fuente="finanzas.md")
+    por_linea = {it["linea"]: it for it in res["items"]}
+    assert por_linea[3]["ok"] is True
+    assert por_linea[3]["tipo"] == "anualidad"
+    assert por_linea[4]["ok"] is False
+    assert por_linea[4]["tipo"] == "anualidad"
+    assert por_linea[5]["ok"] is True
+    assert por_linea[6]["ok"] is True
+    assert por_linea[7]["ok"] is False
+    assert por_linea[8]["ok"] is True
+    assert por_linea[9]["ok"] is False
+
+
+def test_u6_no_regresion_notacion_cientifica_cuantiles_y_falsos_positivos():
+    """Cubre los 5 casos borde auditados en U.6."""
+    from analisis_profesor.enunciados import analizar_enunciados_texto
+
+    texto = (
+        "## Pregunta 1\n"
+        "- Cuantiles en notación científica: $\\chi^2_{2; 0.0001} = 2.0001 \\times 10^{-4}$ y "
+        "$F_{1, 10; 0.001} = 1.57 \\times 10^{-6}$.\n"
+        "- Física/álgebra sin falsos positivos: $v_0^2 = 25$, $v_1^2 = 9$, "
+        "y sumas $\\sum_{i=1}^{10} X_i$ con $i = 1, 2$.\n"
+        "- Con coeficientes o cadenas aritméticas (no disparan falso positivo): "
+        "$VP = 500 a_{\\overline{10}|0.05} = 3860.87$, "
+        "$VF = 1000(1 + 0.05)^{10} = 1628.89$, "
+        "$1 - v_{0.05}^{10} = 0.3861$, "
+        "$0.1 - \\Phi(1.8985) = -0.8712$, "
+        "$(1 + 0.05)^{10} = 1 + 0.6289 = 1.6289$.\n"
+        "- $\\ddot a_{\\overline{10|}0.05} = 8.1078$.\n"
+        "## Pregunta 2\n"
+        "- Sin tasa de contexto -> sin_verificar: $a_{\\overline{10}|} = 7.7217$.\n"
+        "- Sin verificar con notación científica: "
+        "$\\chi^2_{\\text{raro}} = 1.87 \\times 10^{-8}$.\n"
+    )
+    res = analizar_enunciados_texto(texto, fuente="borde.md")
+    assert all(it["ok"] for it in res["items"]), [it for it in res["items"] if not it["ok"]]
+    assert len(res["items"]) == 3  # chi2 sci, F sci, \ddot a
+    assert len(res["sin_verificar"]) == 2
+    assert any("10^{-8}" in s["fragmento"] for s in res["sin_verificar"])
+
+    # Incisos, listas numeradas, negritas, segunda oración, cadenas `1 - P(...)` y `1 - Phi(k-1)`
+    texto2 = (
+        "## Pregunta 3\n"
+        "(a) $a_{\\overline{10}|0.05} = 7.80$.\n"
+        "1. **$a_{\\overline{10}|0.05} = 7.80$**\n"
+        "* $t_{12; 0.95} = 9.9999$.\n"
+        "Con $i = 0.05$. $v^{10} = 0.6500$.\n"
+        "Sea $X \\sim \\text{Bin}(10, 0.5)$: $P(X \\ge 1) = 1 - P(X = 0) = 0.9990$.\n"
+        "Simbólico: $1 - \\Phi(k - 1) = 0.6388$.\n"
+    )
+    res2 = analizar_enunciados_texto(texto2, fuente="prosa.md")
+    fallidos = [it for it in res2["items"] if not it["ok"]]
+    assert len(fallidos) == 4  # (a), 1., *, v^{10}
+    assert any("1 - \\Phi(k - 1)" in s["fragmento"] for s in res2["sin_verificar"])

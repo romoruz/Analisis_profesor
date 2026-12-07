@@ -6,12 +6,13 @@ del kit (`AGENTS.md`).
 """
 from __future__ import annotations
 
+import ast
 import inspect
 import math
 import numbers
 import random
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 try:
@@ -498,14 +499,762 @@ def simplificar_simbolico(expr: str | Any) -> str | None:
     return str(sp.simplify(sp.sympify(expr)))
 
 
+# ---------------------------------------------------------------------------
+# Finanzas y actuaría (100 % librería estándar)
+# ---------------------------------------------------------------------------
+
+
+def _validar_tol(tol: float) -> float:
+    if not _es_escalar_real(tol):
+        raise ValueError(f"tol debe ser real >= 0 y finito (llegó {tol!r})")
+    val = float(tol)
+    if not math.isfinite(val) or val < 0.0:
+        raise ValueError(f"tol debe ser >= 0 y finito (llegó {tol!r})")
+    return val
+
+
+def _validar_entero_positivo(val: Any, nombre: str) -> int:
+    if isinstance(val, bool) or not isinstance(val, numbers.Integral) or int(val) <= 0:
+        raise ValueError(f"{nombre} debe ser un entero > 0 (llegó {val!r})")
+    return int(val)
+
+
+def _validar_tasa_efectiva(tasa: float, nombre: str = "tasa") -> float:
+    if not _es_escalar_real(tasa):
+        raise ValueError(f"{nombre} debe ser un número real > -1 (llegó {tasa!r})")
+    val = float(tasa)
+    if not math.isfinite(val) or val <= -1.0:
+        raise ValueError(f"{nombre} debe ser finita y > -1 (llegó {tasa})")
+    return val
+
+
+def valor_presente(
+    flujos: Sequence[float],
+    tasa: float,
+    *,
+    tiempos: Sequence[float] | None = None,
+) -> float:
+    """Calcula el valor presente $VP = \\sum_k C_k (1 + i)^{-t_k}$.
+
+    Fuente: Kellison (2009), *The Theory of Interest* (3.ª ed.), §1.5–§1.6.
+    """
+    i = _validar_tasa_efectiva(tasa)
+    flujos_l = list(flujos)
+    if tiempos is not None:
+        ts = [float(t) for t in tiempos]
+        if len(ts) != len(flujos_l):
+            raise ValueError("`flujos` y `tiempos` deben tener la misma longitud.")
+    else:
+        ts = [float(k) for k in range(1, len(flujos_l) + 1)]
+    if len(flujos_l) == 0:
+        return 0.0
+    total = 0.0
+    for c_k, t_k in zip(flujos_l, ts, strict=True):
+        cf, tf = float(c_k), float(t_k)
+        if not (math.isfinite(cf) and math.isfinite(tf)):
+            raise ValueError("Todos los flujos y tiempos deben ser finitos.")
+        total += cf * ((1.0 + i) ** (-tf))
+    return float(total)
+
+
+def anualidad(
+    n: int,
+    tasa: float,
+    *,
+    anticipada: bool = False,
+    pago: float = 1.0,
+) -> float:
+    """Calcula el valor presente de una anualidad cierta vencida $a_{\\overline{n}|i}$
+    o anticipada $\\ddot{a}_{\\overline{n}|i}$.
+
+    Fuente: Kellison (2009), *The Theory of Interest* (3.ª ed.), §3.2–§3.3:
+    $a_{\\overline{n}|i} = (1 - (1+i)^{-n}) / i$ y
+    $\\ddot{a}_{\\overline{n}|i} = (1+i) a_{\\overline{n}|i}$.
+    """
+    if isinstance(n, bool) or not isinstance(n, numbers.Integral) or int(n) < 0:
+        raise ValueError(f"n debe ser un entero >= 0 (llegó {n!r})")
+    n_int = int(n)
+    i = _validar_tasa_efectiva(tasa)
+    if not _es_escalar_real(pago):
+        raise ValueError(f"pago debe ser un número real finito (llegó {pago!r})")
+    p = float(pago)
+    if not math.isfinite(p):
+        raise ValueError(f"pago debe ser finito (llegó {pago})")
+    if n_int == 0:
+        return 0.0
+    if abs(i) < 1e-12:
+        return float(n_int) * p
+    a_n = (1.0 - (1.0 + i) ** (-n_int)) / i
+    if anticipada:
+        a_n *= 1.0 + i
+    return float(a_n * p)
+
+
+def tasa_equivalente(
+    tasa: float,
+    *,
+    de: str = "efectiva",
+    a: str = "nominal",
+    m: int = 12,
+    m_origen: int | None = None,
+) -> float:
+    """Convierte entre tasas de interés equivalentes ($i$, $i^{(m)}$, $d$, $d^{(m)}$, $\\delta$).
+
+    Fuente: Kellison (2009), *The Theory of Interest* (3.ª ed.), §1.8, ec. (1.24)–(1.28):
+    $1 + i = (1 + i^{(m)}/m)^m = (1 - d^{(m)}/m)^{-m} = (1 - d)^{-1} = e^{\\delta}$.
+    """
+    tipos_validos = {"efectiva", "nominal", "descuento", "descuento_nominal", "fuerza"}
+    if de not in tipos_validos or a not in tipos_validos:
+        raise ValueError(f"Tipos válidos: {sorted(tipos_validos)} (llegó de={de!r}, a={a!r})")
+    m_dest = _validar_entero_positivo(m, "m")
+    m_orig = _validar_entero_positivo(m if m_origen is None else m_origen, "m_origen")
+    if not _es_escalar_real(tasa):
+        raise ValueError(f"tasa debe ser un número real finito (llegó {tasa!r})")
+    r = float(tasa)
+    if not math.isfinite(r):
+        raise ValueError(f"tasa debe ser finita (llegó {tasa})")
+
+    if de == "efectiva":
+        if r <= -1.0:
+            raise ValueError("La tasa efectiva debe ser > -1.")
+        factor = 1.0 + r
+    elif de == "nominal":
+        if r / m_orig <= -1.0:
+            raise ValueError("i^(m)/m debe ser > -1.")
+        factor = (1.0 + r / m_orig) ** m_orig
+    elif de == "descuento":
+        if r >= 1.0:
+            raise ValueError("La tasa de descuento efectiva d debe ser < 1.")
+        factor = 1.0 / (1.0 - r)
+    elif de == "descuento_nominal":
+        if r / m_orig >= 1.0:
+            raise ValueError("d^(m)/m debe ser < 1.")
+        factor = (1.0 - r / m_orig) ** (-m_orig)
+    else:  # fuerza
+        factor = math.exp(r)
+
+    if a == "efectiva":
+        return float(factor - 1.0)
+    if a == "nominal":
+        return float(m_dest * (factor ** (1.0 / m_dest) - 1.0))
+    if a == "descuento":
+        return float(1.0 - 1.0 / factor)
+    if a == "descuento_nominal":
+        return float(m_dest * (1.0 - factor ** (-1.0 / m_dest)))
+    return float(math.log(factor))
+
+
+def _validar_tabla_vida(tabla_lx: Sequence[float], edad: int) -> tuple[list[float], int]:
+    vals = [float(x) for x in tabla_lx]
+    if len(vals) == 0:
+        raise ValueError("`tabla_lx` no puede estar vacía.")
+    if any(not math.isfinite(x) or x < 0.0 for x in vals):
+        raise ValueError("Todos los valores de `tabla_lx` deben ser finitos y >= 0.")
+    for k in range(len(vals) - 1):
+        if vals[k + 1] > vals[k] + 1e-12:
+            raise ValueError("`tabla_lx` debe ser no creciente.")
+    if isinstance(edad, bool) or not isinstance(edad, numbers.Integral):
+        raise ValueError(f"edad debe ser un entero (llegó {edad!r})")
+    x = int(edad)
+    if not (0 <= x < len(vals)):
+        raise ValueError(f"edad={x} fuera de rango para tabla de longitud {len(vals)}.")
+    if vals[x] <= 0.0:
+        raise ValueError(f"l_{x} debe ser > 0 para calcular probabilidades condicionales.")
+    return vals, x
+
+
+def esperanza_vida(
+    tabla_lx: Sequence[float],
+    edad: int = 0,
+    *,
+    completa: bool = False,
+) -> float:
+    """Calcula la esperanza de vida abreviada $e_x$ (o completa $\\mathring{e}_x = e_x + 1/2$).
+
+    Fuente: Bowers et al. (1997), *Actuarial Mathematics* (2.ª ed.), §3.2, ec. (3.2.15)–(3.2.16):
+    $e_x = \\sum_{k=1}^{\\omega - x} {}_{k}p_x = (1 / l_x) \\sum_{k=1}^{\\omega - x} l_{x+k}$.
+    """
+    vals, x = _validar_tabla_vida(tabla_lx, edad)
+    e_x = sum(vals[x + 1 :]) / vals[x]
+    return float(e_x + 0.5 if completa else e_x)
+
+
+def anualidad_vida(
+    tabla_lx: Sequence[float],
+    edad: int,
+    tasa: float,
+    *,
+    anticipada: bool = True,
+    n: int | None = None,
+) -> float:
+    """Calcula el valor presente actuarial de una anualidad de vida ($\\ddot{a}_x$, $a_x$,
+    $\\ddot{a}_{x:\\overline{n}|}$ o $a_{x:\\overline{n}|}$).
+
+    Fuente: Bowers et al. (1997), *Actuarial Mathematics* (2.ª ed.), §5.2–§5.3:
+    $\\ddot{a}_x = \\sum_{k=0}^{\\omega - x} v^k {}_{k}p_x$ y
+    $a_x = \\sum_{k=1}^{\\omega - x} v^k {}_{k}p_x$.
+    """
+    vals, x = _validar_tabla_vida(tabla_lx, edad)
+    i = _validar_tasa_efectiva(tasa)
+    if n is not None and (isinstance(n, bool) or not isinstance(n, numbers.Integral) or int(n) < 0):
+        raise ValueError(f"n debe ser None o un entero >= 0 (llegó {n!r})")
+    v = 1.0 / (1.0 + i)
+    lx = vals[x]
+    max_k = len(vals) - 1 - x
+
+    if anticipada:
+        if n == 0:
+            return 0.0
+        k_fin = max_k if n is None else min(int(n) - 1, max_k)
+        return float(sum((v**k) * (vals[x + k] / lx) for k in range(0, k_fin + 1)))
+
+    if n == 0:
+        return 0.0
+    k_fin = max_k if n is None else min(int(n), max_k)
+    return float(sum((v**k) * (vals[x + k] / lx) for k in range(1, k_fin + 1)))
+
+
+# ---------------------------------------------------------------------------
+# Economía: optimización restringida y condiciones KKT (numpy + scipy)
+# ---------------------------------------------------------------------------
+
+
+def _grad_numerico(
+    fn: Callable[[Any], float],
+    x_arr: Any,
+    *,
+    bounds: Sequence[tuple[float | None, float | None]] | None = None,
+    eps: float = 1e-6,
+) -> Any:
+    np_mod, _, _ = _requiere_scipy("_grad_numerico")
+    n = len(x_arr)
+    grad = np_mod.zeros(n, dtype=float)
+    f0: float | None = None
+    for j in range(n):
+        xj = float(x_arr[j])
+        h = eps * max(1.0, abs(xj))
+        lo, hi = bounds[j] if bounds is not None else (None, None)
+        puede_izq = lo is None or (xj - h) >= float(lo) - 1e-15
+        puede_der = hi is None or (xj + h) <= float(hi) + 1e-15
+        if puede_izq and puede_der:
+            xp = x_arr.copy()
+            xm = x_arr.copy()
+            xp[j] += h
+            xm[j] -= h
+            grad[j] = (float(fn(xp)) - float(fn(xm))) / (2.0 * h)
+        elif puede_der:
+            if f0 is None:
+                f0 = float(fn(x_arr))
+            xp = x_arr.copy()
+            xp[j] += h
+            grad[j] = (float(fn(xp)) - f0) / h
+        elif puede_izq:
+            if f0 is None:
+                f0 = float(fn(x_arr))
+            xm = x_arr.copy()
+            xm[j] -= h
+            grad[j] = (f0 - float(fn(xm))) / h
+        else:
+            grad[j] = 0.0
+    return grad
+
+
+def _restricciones_de_bounds(
+    bounds: Sequence[tuple[float | None, float | None]] | None,
+    n_vars: int,
+) -> list[tuple[int, float, float]]:
+    """Convierte cotas finitas en tuplas `(idx, signo, cota)` con `signo*(x_i - cota) <= 0`."""
+    if bounds is None:
+        return []
+    if len(bounds) != n_vars:
+        raise ValueError(f"bounds tiene longitud {len(bounds)}, esperada {n_vars}.")
+    out: list[tuple[int, float, float]] = []
+    for i, (lo, hi) in enumerate(bounds):
+        if lo is not None:
+            out.append((i, -1.0, float(lo)))  # lo - x_i <= 0
+        if hi is not None:
+            out.append((i, 1.0, float(hi)))  # x_i - hi <= 0
+    return out
+
+
+def _estimar_multiplicadores(
+    objetivo: Callable[[Any], float],
+    x_arr: Any,
+    igualdades: Sequence[Callable[[Any], float]],
+    desigualdades: Sequence[Callable[[Any], float]],
+    *,
+    maximizar: bool,
+    bounds: Sequence[tuple[float | None, float | None]] | None = None,
+    lambda_fijo: Sequence[float] | None = None,
+    mu_fijo: Sequence[float] | None = None,
+    tol_activa: float = 1e-4,
+) -> tuple[list[float], list[float], list[float]]:
+    """Estima multiplicadores KKT vía `lsq_linear` con $\\mu \\ge 0$ (incluyendo cotas activas)."""
+    np_mod, _, sci_opt = _requiere_scipy("_estimar_multiplicadores")
+    grad_res = _grad_numerico(objetivo, x_arr, bounds=bounds)
+    signo_rest = -1.0 if maximizar else 1.0
+
+    # Descuenta contribuciones de multiplicadores ya fijados por el llamador
+    if lambda_fijo is not None:
+        for lam_j, h in zip(lambda_fijo, igualdades, strict=True):
+            grad_res = grad_res + signo_rest * lam_j * _grad_numerico(h, x_arr, bounds=bounds)
+    if mu_fijo is not None:
+        for mu_k, g in zip(mu_fijo, desigualdades, strict=True):
+            grad_res = grad_res + signo_rest * mu_k * _grad_numerico(g, x_arr, bounds=bounds)
+
+    filas_j: list[Any] = []
+    lb: list[float] = []
+    ub: list[float] = []
+    activas_ineq: list[int] = []
+    activas_bnd: list[int] = []
+
+    n_eq_libres = 0
+    if lambda_fijo is None:
+        for h in igualdades:
+            filas_j.append(_grad_numerico(h, x_arr, bounds=bounds))
+            lb.append(-np_mod.inf)
+            ub.append(np_mod.inf)
+        n_eq_libres = len(igualdades)
+
+    if mu_fijo is None:
+        for idx, g in enumerate(desigualdades):
+            if float(g(x_arr)) >= -tol_activa:
+                filas_j.append(_grad_numerico(g, x_arr, bounds=bounds))
+                lb.append(0.0)
+                ub.append(np_mod.inf)
+                activas_ineq.append(idx)
+
+    cotas = _restricciones_de_bounds(bounds, len(x_arr))
+    for b_idx, (var_i, sgn, cota) in enumerate(cotas):
+        val_b = sgn * (float(x_arr[var_i]) - cota)
+        if val_b >= -tol_activa:
+            fila = np_mod.zeros(len(x_arr), dtype=float)
+            fila[var_i] = sgn
+            filas_j.append(fila)
+            lb.append(0.0)
+            ub.append(np_mod.inf)
+            activas_bnd.append(b_idx)
+
+    lam_eq = list(lambda_fijo) if lambda_fijo is not None else [0.0] * len(igualdades)
+    mu_ineq = list(mu_fijo) if mu_fijo is not None else [0.0] * len(desigualdades)
+    mu_bounds = [0.0] * len(cotas)
+    if not filas_j:
+        return lam_eq, mu_ineq, mu_bounds
+
+    jac = np_mod.vstack(filas_j)
+    rhs = grad_res if maximizar else -grad_res
+    sol = sci_opt.lsq_linear(jac.T, rhs, bounds=(lb, ub))
+    mults = sol.x
+    pos = 0
+    if lambda_fijo is None:
+        for j in range(n_eq_libres):
+            lam_eq[j] = float(mults[pos + j])
+        pos += n_eq_libres
+    if mu_fijo is None:
+        for k, idx in enumerate(activas_ineq):
+            mu_ineq[idx] = float(mults[pos + k])
+        pos += len(activas_ineq)
+    for k, b_idx in enumerate(activas_bnd):
+        mu_bounds[b_idx] = float(mults[pos + k])
+    return lam_eq, mu_ineq, mu_bounds
+
+
+def optimo_restringido(
+    objetivo: Callable[[Any], float],
+    x0: Sequence[float],
+    *,
+    igualdades: Sequence[Callable[[Any], float]] | None = None,
+    desigualdades: Sequence[Callable[[Any], float]] | None = None,
+    maximizar: bool = False,
+    bounds: Sequence[tuple[float | None, float | None]] | None = None,
+    tol: float = 1e-9,
+) -> dict[str, Any]:
+    """Resuelve $\\min$ (o $\\max$) $f(x)$ sujeto a $h_j(x) = 0$ y $g_k(x) \\le 0$, devolviendo
+    $x^*$, el valor óptimo y los multiplicadores de Lagrange/KKT $(\\lambda, \\mu)$.
+
+    Convención del Lagrangiano (con $\\mu_k \\ge 0$):
+    - Minimización: $\\mathcal{L} = f(x) + \\sum \\lambda_j h_j(x) + \\sum \\mu_k g_k(x)$.
+    - Maximización: $\\mathcal{L} = f(x) - \\sum \\lambda_j h_j(x) - \\sum \\mu_k g_k(x)$.
+
+    Fuente: Simon & Blume (1994), *Mathematics for Economists*, §18.2–§18.5;
+    Nocedal & Wright (2006), *Numerical Optimization* (2.ª ed.), §12.3 (SLSQP).
+    """
+    np_mod, _, sci_opt = _requiere_scipy("optimo_restringido")
+    tol_f = _validar_tol(tol)
+    x0_arr = np_mod.asarray(x0, dtype=float)
+    if x0_arr.ndim != 1 or x0_arr.size == 0 or not bool(np_mod.all(np_mod.isfinite(x0_arr))):
+        raise ValueError("x0 debe ser un vector 1D finito no vacío.")
+
+    eqs = list(igualdades or ())
+    ineqs = list(desigualdades or ())
+    signo = -1.0 if maximizar else 1.0
+
+    restrs: list[dict[str, Any]] = [{"type": "eq", "fun": h} for h in eqs]
+    for g in ineqs:
+        restrs.append({"type": "ineq", "fun": lambda x, fn=g: -float(fn(x))})
+
+    res = sci_opt.minimize(
+        lambda x: signo * float(objetivo(x)),
+        x0_arr,
+        method="SLSQP",
+        bounds=list(bounds) if bounds is not None else None,
+        constraints=restrs,
+        tol=tol_f,
+        options={"maxiter": 500, "ftol": tol_f},
+    )
+    x_opt = np_mod.asarray(res.x, dtype=float)
+    if not bool(np_mod.all(np_mod.isfinite(x_opt))):
+        return {
+            "x": [float(v) for v in x_opt],
+            "valor": math.nan,
+            "lambda_eq": [],
+            "mu_ineq": [],
+            "exito": False,
+            "mensaje": str(res.message),
+        }
+    lam_eq, mu_ineq, _ = _estimar_multiplicadores(
+        objetivo, x_opt, eqs, ineqs, maximizar=maximizar, bounds=bounds
+    )
+    return {
+        "x": [float(v) for v in x_opt],
+        "valor": float(objetivo(x_opt)),
+        "lambda_eq": lam_eq,
+        "mu_ineq": mu_ineq,
+        "exito": bool(res.success),
+        "mensaje": str(res.message),
+    }
+
+
+def verifica_kkt(
+    objetivo: Callable[[Any], float],
+    x: Sequence[float],
+    *,
+    igualdades: Sequence[Callable[[Any], float]] | None = None,
+    desigualdades: Sequence[Callable[[Any], float]] | None = None,
+    lambda_eq: Sequence[float] | None = None,
+    mu_ineq: Sequence[float] | None = None,
+    bounds: Sequence[tuple[float | None, float | None]] | None = None,
+    maximizar: bool = False,
+    tol: float = 1e-4,
+) -> bool:
+    """Verifica las 4 condiciones de Karush-Kuhn-Tucker en `x`: factibilidad primal,
+    factibilidad dual ($\\mu_k \\ge 0$), holgura complementaria ($\\mu_k g_k(x) = 0$) y
+    estacionariedad ($\\nabla_x \\mathcal{L} = 0$), incluyendo cotas `bounds` si se proveen.
+
+    Fuente: Nocedal & Wright (2006), Teorema 12.1; Simon & Blume (1994), Teorema 18.4.
+    """
+    np_mod, _, _ = _requiere_scipy("verifica_kkt")
+    tol_f = _validar_tol(tol)
+    x_arr = np_mod.asarray(x, dtype=float)
+    if x_arr.ndim != 1 or x_arr.size == 0 or not bool(np_mod.all(np_mod.isfinite(x_arr))):
+        return False
+
+    eqs = list(igualdades or ())
+    ineqs = list(desigualdades or ())
+    cotas = _restricciones_de_bounds(bounds, len(x_arr))
+
+    if lambda_eq is not None and len(lambda_eq) != len(eqs):
+        raise ValueError(f"lambda_eq tiene longitud {len(lambda_eq)}, esperada {len(eqs)}.")
+    if mu_ineq is not None and len(mu_ineq) != len(ineqs):
+        raise ValueError(f"mu_ineq tiene longitud {len(mu_ineq)}, esperada {len(ineqs)}.")
+
+    # 1. Factibilidad primal
+    for h in eqs:
+        if abs(float(h(x_arr))) > tol_f:
+            return False
+    g_vals = [float(g(x_arr)) for g in ineqs]
+    if any(gv > tol_f for gv in g_vals):
+        return False
+    b_vals = [sgn * (float(x_arr[var_i]) - cota) for var_i, sgn, cota in cotas]
+    if any(bv > tol_f for bv in b_vals):
+        return False
+
+    lam_fijo = [float(v) for v in lambda_eq] if lambda_eq is not None else None
+    mu_fijo = [float(v) for v in mu_ineq] if mu_ineq is not None else None
+    lam_l, mu_l, mu_b = _estimar_multiplicadores(
+        objetivo,
+        x_arr,
+        eqs,
+        ineqs,
+        maximizar=maximizar,
+        bounds=bounds,
+        lambda_fijo=lam_fijo,
+        mu_fijo=mu_fijo,
+        tol_activa=tol_f,
+    )
+
+    # 2. Factibilidad dual y 3. Holgura complementaria
+    for mu_k, g_k in zip(mu_l, g_vals, strict=True):
+        if mu_k < -tol_f or abs(mu_k * g_k) > tol_f:
+            return False
+    for mb_k, b_k in zip(mu_b, b_vals, strict=True):
+        if mb_k < -tol_f or abs(mb_k * b_k) > tol_f:
+            return False
+
+    # 4. Estacionariedad del Lagrangiano
+    grad_l = _grad_numerico(objetivo, x_arr, bounds=bounds)
+    signo_rest = -1.0 if maximizar else 1.0
+    for lam_j, h in zip(lam_l, eqs, strict=True):
+        grad_l = grad_l + signo_rest * lam_j * _grad_numerico(h, x_arr, bounds=bounds)
+    for mu_k, g in zip(mu_l, ineqs, strict=True):
+        grad_l = grad_l + signo_rest * mu_k * _grad_numerico(g, x_arr, bounds=bounds)
+    for mb_k, (var_i, sgn, _cota) in zip(mu_b, cotas, strict=True):
+        grad_l[var_i] += signo_rest * mb_k * sgn
+
+    return float(np_mod.max(np_mod.abs(grad_l))) <= tol_f
+
+
+# ---------------------------------------------------------------------------
+# Álgebra lineal (numpy.linalg)
+# ---------------------------------------------------------------------------
+
+
+def _matriz_2d(A: Any, nombre: str, *, cuadrada: bool = False) -> Any:
+    np_mod, _, _ = _requiere_scipy(nombre)
+    arr = np_mod.asarray(A, dtype=float)
+    if arr.ndim != 2 or arr.size == 0 or not bool(np_mod.all(np_mod.isfinite(arr))):
+        raise ValueError(f"{nombre}: se esperaba una matriz 2D finita no vacía.")
+    if cuadrada and arr.shape[0] != arr.shape[1]:
+        raise ValueError(f"{nombre}: se esperaba una matriz cuadrada (llegó {arr.shape}).")
+    return arr
+
+
+def rango(A: Any, *, tol: float | None = None) -> int:
+    """Devuelve el rango numérico de la matriz `A` vía SVD (`np.linalg.matrix_rank`).
+
+    Fuente: Strang (2016), *Introduction to Linear Algebra* (5.ª ed.), §3.3;
+    Golub & Van Loan (2013), *Matrix Computations* (4.ª ed.), §2.5.
+    """
+    np_mod, _, _ = _requiere_scipy("rango")
+    if tol is not None:
+        _validar_tol(tol)
+    arr = _matriz_2d(A, "rango")
+    return int(np_mod.linalg.matrix_rank(arr, tol=tol))
+
+
+def valores_propios(A: Any) -> list[float] | list[complex]:
+    """Calcula los valores propios ordenados de una matriz cuadrada `A`.
+
+    Fuente: Strang (2016), *Introduction to Linear Algebra* (5.ª ed.), §6.1.
+    """
+    np_mod, _, _ = _requiere_scipy("valores_propios")
+    arr = _matriz_2d(A, "valores_propios", cuadrada=True)
+    escala = max(1.0, float(np_mod.max(np_mod.abs(arr))))
+    if bool(np_mod.allclose(arr, arr.T, rtol=0.0, atol=1e-12 * escala)):
+        vals = np_mod.linalg.eigvalsh(0.5 * (arr + arr.T))
+        return [float(v) for v in sorted(vals)]
+    vals = np_mod.linalg.eigvals(arr)
+    if all(abs(complex(v).imag) <= 1e-10 * escala for v in vals):
+        return sorted(float(complex(v).real) for v in vals)
+    return sorted((complex(v) for v in vals), key=lambda z: (z.real, z.imag))
+
+
+def es_definida_positiva(A: Any, *, tol: float = 1e-10) -> bool:
+    """Comprueba si `A` es simétrica y definida positiva ($x^\\top A x > 0\\;\\forall x \\ne 0$).
+
+    Fuente: Strang (2016), *Introduction to Linear Algebra* (5.ª ed.), §6.5 (criterio espectral).
+    """
+    np_mod, _, _ = _requiere_scipy("es_definida_positiva")
+    tol_f = _validar_tol(tol)
+    arr = _matriz_2d(A, "es_definida_positiva", cuadrada=True)
+    escala_a = max(1.0, float(np_mod.max(np_mod.abs(arr))))
+    if not bool(np_mod.allclose(arr, arr.T, rtol=0.0, atol=tol_f * escala_a)):
+        return False
+    vals = np_mod.linalg.eigvalsh(0.5 * (arr + arr.T))
+    escala_v = max(1.0, float(np_mod.max(np_mod.abs(vals))))
+    return bool(np_mod.all(vals > tol_f * escala_v))
+
+
+# ---------------------------------------------------------------------------
+# Física: análisis dimensional sobre base M, L, T, I, Θ (100 % librería estándar)
+# ---------------------------------------------------------------------------
+
+_BASE_DIM = ("M", "L", "T", "I", "Θ")
+
+_SIMBOLOS_DIM_DEFECTO: dict[str, dict[str, float]] = {
+    "M": {"M": 1.0},
+    "L": {"L": 1.0},
+    "T": {"T": 1.0},
+    "I": {"I": 1.0},
+    "Θ": {"Θ": 1.0},
+    "Theta": {"Θ": 1.0},
+    "pi": {},
+    "m": {"M": 1.0},
+    "t": {"T": 1.0},
+    "x": {"L": 1.0},
+    "r": {"L": 1.0},
+    "d": {"L": 1.0},
+    "h": {"L": 1.0},
+    "l": {"L": 1.0},
+    "A": {"L": 2.0},
+    "V": {"L": 3.0},
+    "v": {"L": 1.0, "T": -1.0},
+    "a": {"L": 1.0, "T": -2.0},
+    "g": {"L": 1.0, "T": -2.0},
+    "p": {"M": 1.0, "L": 1.0, "T": -1.0},
+    "F": {"M": 1.0, "L": 1.0, "T": -2.0},
+    "E": {"M": 1.0, "L": 2.0, "T": -2.0},
+    "K": {"M": 1.0, "L": 2.0, "T": -2.0},
+    "U": {"M": 1.0, "L": 2.0, "T": -2.0},
+    "W": {"M": 1.0, "L": 2.0, "T": -2.0},
+    "P": {"M": 1.0, "L": 2.0, "T": -3.0},
+    "rho": {"M": 1.0, "L": -3.0},
+    "q": {"I": 1.0, "T": 1.0},
+    "Q": {"I": 1.0, "T": 1.0},
+    "R": {"M": 1.0, "L": 2.0, "T": -3.0, "I": -2.0},
+    "B": {"M": 1.0, "T": -2.0, "I": -1.0},
+    "omega": {"T": -1.0},
+    "f": {"T": -1.0},
+    "k_B": {"M": 1.0, "L": 2.0, "T": -2.0, "Θ": -1.0},
+}
+
+
+def _normalizar_dim(d: Mapping[str, float]) -> dict[str, float]:
+    out = {k: 0.0 for k in _BASE_DIM}
+    for k, v in d.items():
+        clave = "Θ" if k == "Theta" else k
+        if clave not in out:
+            raise ValueError(f"Dimensión base desconocida: {k!r} (válidas: {_BASE_DIM})")
+        if not _es_escalar_real(v):
+            raise ValueError(f"Exponente dimensional inválido para {clave}: {v!r}")
+        fv = float(v)
+        if not math.isfinite(fv):
+            raise ValueError(f"Exponente dimensional no finito para {clave}: {v}")
+        out[clave] += fv
+    return out
+
+
+def _dims_iguales(a: Mapping[str, float], b: Mapping[str, float], tol: float) -> bool:
+    return all(abs(a[k] - b[k]) <= tol for k in _BASE_DIM)
+
+
+def _eval_exponente_constante(nodo: ast.AST) -> float:
+    """Evalúa expresiones aritméticas constantes reales (p. ej. `1/2`, `-3/2`) para exponentes."""
+    if isinstance(nodo, ast.Constant) and _es_escalar_real(nodo.value):
+        return float(nodo.value)
+    if isinstance(nodo, ast.UnaryOp) and isinstance(nodo.op, (ast.UAdd, ast.USub)):
+        val = _eval_exponente_constante(nodo.operand)
+        return -val if isinstance(nodo.op, ast.USub) else val
+    if isinstance(nodo, ast.BinOp):
+        izq = _eval_exponente_constante(nodo.left)
+        der = _eval_exponente_constante(nodo.right)
+        if isinstance(nodo.op, ast.Add):
+            return izq + der
+        if isinstance(nodo.op, ast.Sub):
+            return izq - der
+        if isinstance(nodo.op, ast.Mult):
+            return izq * der
+        if isinstance(nodo.op, ast.Div):
+            if der == 0.0:
+                raise ValueError("División por cero en exponente dimensional.")
+            return izq / der
+    raise ValueError("El exponente dimensional debe ser una constante numérica.")
+
+
+def _eval_dim_ast(
+    nodo: ast.AST, tabla: Mapping[str, dict[str, float]], tol: float
+) -> dict[str, float]:
+    if isinstance(nodo, ast.Expression):
+        return _eval_dim_ast(nodo.body, tabla, tol)
+    if isinstance(nodo, ast.Constant) and _es_escalar_real(nodo.value):
+        return {k: 0.0 for k in _BASE_DIM}
+    if isinstance(nodo, ast.Name):
+        if nodo.id not in tabla:
+            raise ValueError(f"Símbolo dimensional desconocido: {nodo.id!r}")
+        return dict(tabla[nodo.id])
+    if isinstance(nodo, ast.UnaryOp) and isinstance(nodo.op, (ast.UAdd, ast.USub)):
+        return _eval_dim_ast(nodo.operand, tabla, tol)
+    if (
+        isinstance(nodo, ast.Call)
+        and isinstance(nodo.func, ast.Name)
+        and nodo.func.id == "sqrt"
+        and len(nodo.args) == 1
+        and not nodo.keywords
+    ):
+        arg = _eval_dim_ast(nodo.args[0], tabla, tol)
+        return {k: arg[k] * 0.5 for k in _BASE_DIM}
+    if isinstance(nodo, ast.BinOp):
+        izq = _eval_dim_ast(nodo.left, tabla, tol)
+        if isinstance(nodo.op, ast.Pow):
+            exp = _eval_exponente_constante(nodo.right)
+            return {k: izq[k] * exp for k in _BASE_DIM}
+        der = _eval_dim_ast(nodo.right, tabla, tol)
+        if isinstance(nodo.op, ast.Mult):
+            return {k: izq[k] + der[k] for k in _BASE_DIM}
+        if isinstance(nodo.op, ast.Div):
+            return {k: izq[k] - der[k] for k in _BASE_DIM}
+        if isinstance(nodo.op, (ast.Add, ast.Sub)):
+            if not _dims_iguales(izq, der, tol):
+                raise ValueError(f"Suma/resta dimensionalmente inconsistente: {izq} vs {der}")
+            return izq
+    raise ValueError(f"Expresión dimensional no soportada: {ast.dump(nodo)}")
+
+
+def dimensiones(
+    expr_o_dim: str | Mapping[str, float],
+    rhs: str | Mapping[str, float] | None = None,
+    *,
+    simbolos: Mapping[str, Mapping[str, float]] | None = None,
+    tol: float = 1e-9,
+) -> dict[str, float] | bool:
+    """Calcula dimensiones en la base SI `(M, L, T, I, Θ)` o verifica homogeneidad de una fórmula.
+
+    Si recibe una ecuación con `=` (p. ej. `"F = m * a"` o `"E = m * v"`) o dos argumentos
+    `(lhs, rhs)`, devuelve `True` si ambos lados son dimensionalmente homogéneos y `False` en
+    caso contrario. Una suma o resta de términos incompatibles lanza `ValueError`.
+
+    Fuente: Halliday, Resnick & Walker (2014), *Fundamentals of Physics* (10.ª ed.), §1.2–§1.4;
+    BIPM (2019), *SI Brochure* (9.ª ed.), §2.3.1.
+    """
+    tol_f = _validar_tol(tol)
+    tabla = {k: _normalizar_dim(v) for k, v in _SIMBOLOS_DIM_DEFECTO.items()}
+    if simbolos is not None:
+        for k, v in simbolos.items():
+            tabla[k] = _normalizar_dim(v)
+
+    def _evaluar(obj: str | Mapping[str, float]) -> dict[str, float]:
+        if isinstance(obj, Mapping):
+            return _normalizar_dim(obj)
+        if isinstance(obj, str):
+            limpia = obj.replace("^", "**").strip()
+            if not limpia:
+                raise ValueError("Expresión dimensional vacía.")
+            return _eval_dim_ast(ast.parse(limpia, mode="eval"), tabla, tol_f)
+        raise TypeError(f"Tipo no soportado en dimensiones: {type(obj).__name__}")
+
+    if isinstance(expr_o_dim, str) and "=" in expr_o_dim:
+        if rhs is not None:
+            raise ValueError("No pases `rhs` si la cadena ya contiene '='.")
+        partes = expr_o_dim.split("=")
+        if len(partes) != 2:
+            raise ValueError(f"Ecuación dimensional inválida: {expr_o_dim!r}")
+        return _dims_iguales(_evaluar(partes[0]), _evaluar(partes[1]), tol_f)
+
+    dim_izq = _evaluar(expr_o_dim)
+    if rhs is None:
+        return dim_izq
+    return _dims_iguales(dim_izq, _evaluar(rhs), tol_f)
+
+
 __all__ = [
+    "anualidad",
+    "anualidad_vida",
     "cerca",
     "cuantil",
+    "dimensiones",
     "edo_numerica",
     "emv_numerico",
+    "es_definida_positiva",
     "es_optimo_lp",
+    "esperanza_vida",
     "integra_a_uno",
     "momento",
+    "optimo_restringido",
     "prob_mc",
+    "rango",
     "simplificar_simbolico",
+    "tasa_equivalente",
+    "valor_presente",
+    "valores_propios",
+    "verifica_kkt",
 ]
