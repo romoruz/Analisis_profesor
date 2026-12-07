@@ -443,47 +443,130 @@ def _parsear_p_enelexamen(texto_p: str) -> tuple[bool, float | None]:
 
 
 _PAT_SOLUCIONES_SIM = re.compile(
-    r"\\section\*?\{[^}]*solucion[^}]*\}|\\label\{sec:solsim\}",
+    r"\\(?:sub)?section\*?\{[^}]*(?:soluci[oó]n|solutions?|answer\s+key)[^}]*\}"
+    r"|\\label\{sec:solsim\}",
     re.IGNORECASE,
 )
+_PAT_FIN_SECCION = re.compile(r"\\(?:chapter|section)\*?\{")
 _PAT_PREG_SIM = re.compile(
-    r"(?:\\item\[\s*\\textbf\{\s*P(\d+)\.?\s*\}\s*\]"
-    r"|\\textbf\{\s*P(\d+)\.?\s*\}"
-    r"|\\subsection\*?\{[^}]*\bP(\d+)\b[^}]*\})"
+    r"(?:\\item(?:\[\s*\\textbf\{\s*|\s+\\textbf\{\s*)|\\textbf\{\s*|\\(?:sub){1,2}section\*?\{[^}]*\b)"
+    r"(?:P|Problema\s+|Pregunta\s+|Ejercicio\s+|Problem\s+|Question\s+|Exercise\s+)(\d+)[.:]?"
+    r"(?:\s*\}\s*\]|\s*\}|[^}]*\})"
 )
-_PAT_INCISO_SIM = re.compile(r"(?:^|\s|\$)\(([a-z])\)")
-_PAT_ALFA_PARAM = re.compile(r"\\alpha\s*=\s*0?\.\d+")
+_PAT_INCISO_INLINE = re.compile(
+    r"(?:(?:^|[\s$\[{])|\\(?:textbf|emph)\{\s*|\\item\[\s*(?:\\textbf\{\s*)?)"
+    r"\(([a-z])\)(?:\s*\})?(?:\s*\])?"
+)
+_PAT_PARAM_NIVEL = re.compile(
+    r"(?:1\s*-\s*)?\\alpha(?:\s*/\s*2)?\s*=\s*0?\.\d+"
+)
+_PAT_OPCION_CORCHETE = re.compile(r"\[[^\]]*=[^\]]*\]")
+_PAT_SUBINDICE_EQ = re.compile(r"_\{[^{}]*=[^{}]*\}")
+_FIN_NUM = r"(?![\s]*(?:[\d+\-*/^A-Za-z\\(\[]|\.\d))"
 _PAT_RESULTADO_NUM_TEX = re.compile(
     r"=\s*(?:"
-    r"\(\s*[+-]?\d+(?:\.\d+)?\s*[,;]\s*[+-]?\d+(?:\.\d+)?\s*\)"
-    r"|[+-]?\d+\.\d+(?:\s*(?:\\times|×)\s*10\^\s*\{?\s*[+-]?\d+\s*\}?|[eE][+-]?\d+)?"
-    r"|[+-]?\d+\s*(?:\\times|×)\s*10\^\s*\{?\s*[+-]?\d+\s*\}?"
+    r"[\(\[]\s*[+-]?\d+(?:\.\d+)?\s*[,;]\s*[+-]?\d+(?:\.\d+)?\s*[\)\]]"
+    r"|[+-]?\d+(?:\.\d+)?\s*(?:\\times|×|\\cdot)\s*10\^\s*\{?\s*[+-]?\d+\s*\}?"
+    r"|[+-]?\d+(?:\.\d+)?[eE][+-]?\d+"
+    rf"|[+-]?\d+\.\d+{_FIN_NUM}"
+    rf"|\\(?:d|t)?frac\{{\s*[+-]?\d+\s*\}}\{{\s*\d+\s*\}}{_FIN_NUM}"
+    rf"|[+-]?\d+/\d+{_FIN_NUM}"
+    rf"|(?:-\d+|(?:\+)?(?:[2-9]|\d{{2,}})){_FIN_NUM}"
     r")"
+)
+_PAT_SOLUCION_MARCA = re.compile(
+    r"\\solucion\b|\\(?:textbf|emph)\{\s*(?:Soluci[oó]n|Solution)[.:]?\s*\}",
+    re.IGNORECASE,
 )
 
 
 def _extraer_resultados_numericos_tex(bloque: str) -> list[str]:
-    """Cuenta resultados numéricos calculados (`= decimal`, `= (a, b)` o notación científica)."""
+    """Cuenta resultados numéricos calculados (`= decimal`, intervalo, fracción, entero o sci)."""
     s = bloque.replace("$", "").replace(r"\,", " ").replace(r"\;", " ").replace(r"\ ", " ")
+    for cmd in (r"\left", r"\right", r"\bigl", r"\bigr", r"\Bigl", r"\Bigr", r"\big", r"\Big"):
+        s = s.replace(cmd, "")
     s = s.replace(r"\approx", "=").replace("≈", "=").replace("−", "-")
-    s = _PAT_ALFA_PARAM.sub("", s)
+    s = _PAT_OPCION_CORCHETE.sub(" ", s)
+    s = _PAT_SUBINDICE_EQ.sub(" ", s)
+    s = _PAT_PARAM_NIVEL.sub("", s)
     return [m.group(0).strip() for m in _PAT_RESULTADO_NUM_TEX.finditer(s)]
 
 
 def _extraer_ejemplos_con_cuerpo(texto: str) -> list[tuple[str, str]]:
-    """Extrae pares `(fuente, cuerpo)` de cada entorno `\\begin{ejemplo}{fuente}`."""
-    patron = re.compile(r"\\begin\{ejemplo\}")
+    """Extrae pares `(fuente, cuerpo)` balanceando entornos `ejemplo` anidados o sin cerrar."""
+    pat_ini = re.compile(r"\\begin\{ejemplo\}")
+    pat_tok = re.compile(r"\\(begin|end)\{ejemplo\}")
     salida: list[tuple[str, str]] = []
-    for m in patron.finditer(texto):
+    pos_busq = 0
+    while True:
+        m = pat_ini.search(texto, pos_busq)
+        if not m:
+            break
         res = _leer_grupo_llaves(texto, m.end())
         if res is None:
+            pos_busq = m.end()
             continue
         fuente, pos_cuerpo = res
-        fin = texto.find("\\end{ejemplo}", pos_cuerpo)
-        if fin == -1:
-            continue
-        salida.append((fuente, texto[pos_cuerpo:fin]))
+        prof = 1
+        fin_cuerpo = len(texto)
+        siguiente_pos = len(texto)
+        for tok in pat_tok.finditer(texto, pos_cuerpo):
+            if tok.group(1) == "begin":
+                prof += 1
+            else:
+                prof -= 1
+                if prof == 0:
+                    fin_cuerpo = tok.start()
+                    siguiente_pos = tok.end()
+                    break
+        # Si quedó sin cerrar y hay otro \begin{ejemplo} después, cortar antes del siguiente
+        if prof > 0:
+            m_sig = pat_ini.search(texto, pos_cuerpo)
+            if m_sig:
+                fin_cuerpo = m_sig.start()
+                siguiente_pos = m_sig.start()
+        salida.append((fuente, texto[pos_cuerpo:fin_cuerpo]))
+        pos_busq = siguiente_pos
     return salida
+
+
+def _cierra_con_verificado(bloque: str) -> bool:
+    limpio = re.sub(r"(?:\\end\{(?:enumerate|itemize)\}|[\s.,;])+$", "", bloque)
+    return bool(re.search(r"\\verificado\s*$", limpio))
+
+
+def _partir_incisos_simulado(cuerpo_p: str) -> tuple[str, list[tuple[str, str]]]:
+    """Separa incisos `(a), (b)...` en bloque de solución (enumerate anidado o inline)."""
+    m_enum = re.search(r"\\begin\{enumerate\}(?:\[[^\]]*\])?", cuerpo_p)
+    if m_enum:
+        fin_enum = cuerpo_p.find("\\end{enumerate}", m_enum.end())
+        if fin_enum != -1:
+            interior = cuerpo_p[m_enum.end() : fin_enum]
+            items_m = list(re.finditer(r"\\item\b(?:\[[^\]]*\])?", interior))
+            if items_m:
+                pref = cuerpo_p[: m_enum.start()]
+                incisos: list[tuple[str, str]] = []
+                for idx, mi in enumerate(items_m):
+                    fin_i = items_m[idx + 1].start() if idx + 1 < len(items_m) else len(interior)
+                    letra = chr(ord("a") + idx)
+                    incisos.append((letra, interior[mi.end() : fin_i]))
+                return pref, incisos
+
+    cands = list(_PAT_INCISO_INLINE.finditer(cuerpo_p))
+    secuenciales: list[re.Match[str]] = []
+    esperada = "a"
+    for mc in cands:
+        if mc.group(1) == esperada:
+            secuenciales.append(mc)
+            esperada = chr(ord(esperada) + 1)
+    if not secuenciales:
+        return cuerpo_p, []
+    pref = cuerpo_p[: secuenciales[0].start()]
+    incisos_out: list[tuple[str, str]] = []
+    for idx, mc in enumerate(secuenciales):
+        fin_i = secuenciales[idx + 1].start() if idx + 1 < len(secuenciales) else len(cuerpo_p)
+        incisos_out.append((mc.group(1), cuerpo_p[mc.end() : fin_i]))
+    return pref, incisos_out
 
 
 def _sin_verificar_en_simulado(texto: str, archivo: str) -> list[dict[str, Any]]:
@@ -491,22 +574,40 @@ def _sin_verificar_en_simulado(texto: str, archivo: str) -> list[dict[str, Any]]
     m_sol = _PAT_SOLUCIONES_SIM.search(texto)
     if not m_sol:
         return []
-    seccion = texto[m_sol.end() :]
+    resto = texto[m_sol.end() :]
+    m_fin = _PAT_FIN_SECCION.search(resto)
+    seccion = resto[: m_fin.start()] if m_fin else resto
     marcas = list(_PAT_PREG_SIM.finditer(seccion))
     if not marcas:
         return []
 
     hallados: list[dict[str, Any]] = []
     for idx, m in enumerate(marcas):
-        num = m.group(1) or m.group(2) or m.group(3)
+        num = m.group(1)
         fin = marcas[idx + 1].start() if idx + 1 < len(marcas) else len(seccion)
         cuerpo_p = seccion[m.end() : fin]
-        incisos = list(_PAT_INCISO_SIM.finditer(cuerpo_p))
+        pref, incisos = _partir_incisos_simulado(cuerpo_p)
         if incisos:
-            for j, m_inc in enumerate(incisos):
-                letra = m_inc.group(1)
-                fin_inc = incisos[j + 1].start() if j + 1 < len(incisos) else len(cuerpo_p)
-                sub = cuerpo_p[m_inc.end() : fin_inc]
+            # Si toda la pregunta cierra con un único \verificado al final y ningún inciso
+            # anterior tiene \verificado propio, cubre toda la pregunta.
+            verifs_previos = any(
+                _PATRON_VERIFICADO.search(sub) for _, sub in incisos[:-1]
+            ) or bool(_PATRON_VERIFICADO.search(pref))
+            if _cierra_con_verificado(cuerpo_p) and not verifs_previos:
+                continue
+            if not _PATRON_VERIFICADO.search(pref):
+                nums_pref = _extraer_resultados_numericos_tex(pref)
+                if nums_pref:
+                    hallados.append(
+                        {
+                            "archivo": archivo,
+                            "origen": "cap_simulado",
+                            "referencia": f"P{num}",
+                            "n_resultados_numericos": len(nums_pref),
+                            "resultados": nums_pref[:6],
+                        }
+                    )
+            for letra, sub in incisos:
                 if _PATRON_VERIFICADO.search(sub):
                     continue
                 nums = _extraer_resultados_numericos_tex(sub)
@@ -679,11 +780,8 @@ def validar_guia_completa(
                 )
 
             if not _PATRON_VERIFICADO.search(cuerpo_ej):
-                parte_sol = (
-                    cuerpo_ej.split("\\solucion", 1)[1]
-                    if "\\solucion" in cuerpo_ej
-                    else cuerpo_ej
-                )
+                m_sol_ej = _PAT_SOLUCION_MARCA.search(cuerpo_ej)
+                parte_sol = cuerpo_ej[m_sol_ej.end() :] if m_sol_ej else cuerpo_ej
                 nums_ej = _extraer_resultados_numericos_tex(parte_sol)
                 if nums_ej:
                     sin_verificar.append(

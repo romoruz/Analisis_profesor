@@ -485,6 +485,61 @@ def test_r3_3_cobertura_verificacion_simulado_y_ejemplos(mini_dir: Path, tmp_pat
     assert res["n_resultados_sin_verificar"] >= 5
 
 
+def test_r3_3_fixture_claude_ronda3_en_ci_y_casos_borde(mini_dir: Path, tmp_path: Path):
+    """Criterio Acepta R3.3 / U.7 en CI (fixture Claude r3) + casos borde de formatos LaTeX."""
+    from analisis_profesor.validacion_guia import validar_guia_completa
+
+    raiz_trabajo, _carpeta, _modelo, dir_c, cap_01 = _preparar_guia_completa_base(
+        mini_dir, tmp_path
+    )
+    fixture_claude = (
+        Path(__file__).resolve().parent
+        / "fixtures"
+        / "guia_completa"
+        / "cap_simulado_claude_r3.tex"
+    )
+    (dir_c / "cap_simulado.tex").write_text(
+        fixture_claude.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    cap_01.write_text("", encoding="utf-8")
+
+    res = validar_guia_completa("mini", raiz_trabajo=raiz_trabajo)
+    refs_sim = {x["referencia"] for x in res["sin_verificar"] if x["origen"] == "cap_simulado"}
+    assert {"P4(a)", "P4(b)", "P5(b)"} <= refs_sim
+
+    # Casos borde: formato Gemini (Problema N + enumerate), \verificado final por pregunta,
+    # intervalos con \left[...\right], fracciones/enteros y \textbf{Solución.}
+    (dir_c / "cap_simulado.tex").write_text(
+        "\\section{Soluciones detalladas}\n"
+        "\\begin{enumerate}\n"
+        "\\item \\textbf{Problema 1:}\n"
+        "\\begin{enumerate}\n"
+        "  \\item IC $= \\left[0.2441, 1.5399\\right]$.\n"
+        "  \\item $\\det(A) = -6$, $p = \\frac{3}{8}$.\n"
+        "\\end{enumerate}\n"
+        "\\item \\textbf{Problema 2:}\n"
+        "\\begin{enumerate}\n"
+        "  \\item $\\bar x = 3.25$.\n"
+        "  \\item Conclusión cualitativa. \\verificado\n"
+        "\\end{enumerate}\n"
+        "\\end{enumerate}\n",
+        encoding="utf-8",
+    )
+    cap_01.write_text(
+        "\\begin{ejemplo}{propio}\n"
+        "Con $\\bar x = 5.2$, demuestre que es insesgado.\n"
+        "\\textbf{Solución.} $E[\\bar X] = \\mu$.\n"
+        "\\end{ejemplo}\n",
+        encoding="utf-8",
+    )
+    res2 = validar_guia_completa("mini", raiz_trabajo=raiz_trabajo)
+    refs2 = {(x["origen"], x["referencia"]) for x in res2["sin_verificar"]}
+    assert ("cap_simulado", "P1(a)") in refs2
+    assert ("cap_simulado", "P1(b)") in refs2
+    assert ("cap_simulado", "P2(a)") not in refs2  # cubierto por \verificado al final de P2
+    assert ("ejemplo", "propio") not in refs2  # datos solo en enunciado, solución simbólica
+
+
 @pytest.mark.real
 def test_r3_3_guia_claude_ronda3_detecta_p5b_sin_verificar(tmp_path: Path):
     """Criterio Acepta R3.3 / U.7: en la guía real de Claude ronda 3, P5(b) sale sin verificar."""
