@@ -1,4 +1,4 @@
-"""Paso 5.1 (asistido): agrupación de ítems por similitud TF-IDF + Ward en Python puro.
+"""Paso 5.1 (asistido): agrupación de ítems por unidad del temario (TF-IDF + Ward en Python puro).
 
 Fórmulas de referencia:
 - TF-IDF con frecuencia sublineal ``1 + log(tf)``, IDF suavizado ``log((1+N)/(1+df)) + 1``
@@ -21,6 +21,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from analisis_profesor.config import leer_config_materia
 from analisis_profesor.esquemas import Item, leer_jsonl
 from analisis_profesor.procedencia import construir_procedencia
 from analisis_profesor.similitud import norm
@@ -83,19 +84,33 @@ def _coseno(vi: dict[str, float], vj: dict[str, float]) -> float:
     return sum(val * b[tok] for tok, val in a.items() if tok in b)
 
 
-def _agrupamiento_ward_puro(
+def _ordenar_particion(
+    clusters: Mapping[int, list[int]], activos: Sequence[int]
+) -> list[list[int]]:
+    grupos = [clusters[c] for c in activos]
+    grupos.sort(key=lambda m: (-len(m), m[0]))
+    return grupos
+
+
+def _particiones_ward_puro(
     vecs: Sequence[dict[str, float]],
-    k: int,
+    ks: Sequence[int],
     *,
     semilla: int = 2026,
-) -> list[list[int]]:
-    """Agrupamiento aglomerativo Ward con recurrencia Lance-Williams (Ward 1963; L-W 1967)."""
+) -> dict[int, list[list[int]]]:
+    """Particiones Ward en una sola pasada aglomerativa (Ward 1963; Lance & Williams 1967)."""
     n = len(vecs)
-    if n == 0:
-        return []
-    k_eff = max(1, min(k, n))
-    if k_eff == n:
-        return [[i] for i in range(n)]
+    if n == 0 or not ks:
+        return {}
+    ks_eff = sorted({max(1, min(int(k), n)) for k in ks})
+    ks_set = set(ks_eff)
+    k_min = ks_eff[0]
+
+    particiones: dict[int, list[list[int]]] = {}
+    if n in ks_set:
+        particiones[n] = [[i] for i in range(n)]
+    if k_min == n:
+        return particiones
 
     rng = random.Random(semilla)
     # Distancia euclidiana cuadrada sobre vectores unitarios: ||u - v||^2 = 2 * (1 - cos(u, v))
@@ -112,7 +127,7 @@ def _agrupamiento_ward_puro(
     siguiente = n
     tol = 1e-12
 
-    while len(activos) > k_eff:
+    while len(activos) > k_min:
         mejor_d = float("inf")
         empates: list[tuple[int, int]] = []
         for ia in range(len(activos)):
@@ -136,31 +151,53 @@ def _agrupamiento_ward_puro(
             nc = len(clusters[c])
             dac = dist[(a, c) if a < c else (c, a)]
             dbc = dist[(b, c) if b < c else (c, b)]
-            dist[(c, siguiente)] = ((na + nc) * dac + (nb + nc) * dbc - nc * dab) / (na + nb + nc)
+            num = (na + nc) * dac + (nb + nc) * dbc - nc * dab
+            dist[(c, siguiente)] = num / (na + nb + nc)
         activos.append(siguiente)
         siguiente += 1
+        if len(activos) in ks_set:
+            particiones[len(activos)] = _ordenar_particion(clusters, activos)
 
-    grupos = [clusters[c] for c in activos]
-    grupos.sort(key=lambda m: (-len(m), m[0]))
-    return grupos
+    return particiones
+
+
+def _agrupamiento_ward_puro(
+    vecs: Sequence[dict[str, float]],
+    k: int,
+    *,
+    semilla: int = 2026,
+) -> list[list[int]]:
+    """Agrupamiento aglomerativo Ward con recurrencia Lance-Williams (Ward 1963; L-W 1967)."""
+    n = len(vecs)
+    if n == 0:
+        return []
+    k_eff = max(1, min(k, n))
+    return _particiones_ward_puro(vecs, [k_eff], semilla=semilla)[k_eff]
+
+
+def _matriz_distancia_coseno(vecs: Sequence[dict[str, float]]) -> list[list[float]]:
+    """Matriz simétrica de distancia coseno 1 - cos(u, v) sobre vectores unitarios."""
+    n = len(vecs)
+    dmat = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(i + 1, n):
+            d = max(0.0, 1.0 - _coseno(vecs[i], vecs[j]))
+            dmat[i][j] = dmat[j][i] = d
+    return dmat
 
 
 def _silueta_media(
     vecs: Sequence[dict[str, float]],
     grupos: Sequence[Sequence[int]],
+    *,
+    dmat: Sequence[Sequence[float]] | None = None,
 ) -> tuple[float, list[float]]:
     """Coeficiente de silueta sobre distancia coseno (Rousseeuw, 1987)."""
     n = len(vecs)
     if n < 2 or len(grupos) < 2 or len(grupos) >= n:
         return 0.0, [0.0] * len(grupos)
 
-    # Matriz de distancia coseno 1 - cos(u, v)
-    dmat = [[0.0] * n for _ in range(n)]
-    for i in range(n):
-        for j in range(i + 1, n):
-            d = max(0.0, 1.0 - _coseno(vecs[i], vecs[j]))
-            dmat[i][j] = dmat[j][i] = d
-
+    dist_mat = dmat if dmat is not None else _matriz_distancia_coseno(vecs)
     sil_por_item = [0.0] * n
     sil_por_grupo: list[float] = []
     for g_idx, miembros in enumerate(grupos):
@@ -169,9 +206,9 @@ def _silueta_media(
             continue
         vals_g: list[float] = []
         for i in miembros:
-            a_i = sum(dmat[i][j] for j in miembros if j != i) / (len(miembros) - 1)
+            a_i = sum(dist_mat[i][j] for j in miembros if j != i) / (len(miembros) - 1)
             b_i = min(
-                sum(dmat[i][j] for j in otros) / len(otros)
+                sum(dist_mat[i][j] for j in otros) / len(otros)
                 for o_idx, otros in enumerate(grupos)
                 if o_idx != g_idx
             )
@@ -181,6 +218,49 @@ def _silueta_media(
             vals_g.append(s_i)
         sil_por_grupo.append(sum(vals_g) / len(vals_g))
     return sum(sil_por_item) / n, sil_por_grupo
+
+
+def _seleccionar_k_silueta(
+    vecs: Sequence[dict[str, float]],
+    *,
+    semilla: int = 2026,
+    k_min: int = 2,
+    k_max: int = 14,
+) -> tuple[int, list[list[int]], dict[str, float]]:
+    """Elige K en [k_min, min(k_max, n - 1)] que maximiza la silueta media (Rousseeuw, 1987)."""
+    n = len(vecs)
+    if n == 0:
+        return 0, [], {}
+    if n < 3:
+        return n, [[i] for i in range(n)], {str(n): 0.0}
+
+    tope = max(k_min, min(k_max, n - 1))
+    candidatos = list(range(k_min, tope + 1))
+    particiones = _particiones_ward_puro(vecs, candidatos, semilla=semilla)
+    dmat = _matriz_distancia_coseno(vecs)
+
+    sil_por_k: dict[str, float] = {}
+    mejor_k = candidatos[0]
+    mejor_sil = -2.0
+    for kc in candidatos:
+        sil_k, _ = _silueta_media(vecs, particiones[kc], dmat=dmat)
+        sil_por_k[str(kc)] = round(sil_k, 4)
+        if sil_k > mejor_sil + 1e-12:
+            mejor_sil = sil_k
+            mejor_k = kc
+    return mejor_k, particiones[mejor_k], sil_por_k
+
+
+def _unidades_desde_config(base_dir: Path) -> tuple[list[str], str | None]:
+    """Lee nombres de `[unidades]` desde `materia.toml` o `materia.json` si están definidos."""
+    for nombre in ("materia.toml", "materia.json"):
+        ruta = base_dir / nombre
+        if ruta.is_file():
+            unidades = leer_config_materia(ruta).get("unidades") or {}
+            if unidades:
+                return list(unidades), nombre
+            return [], None
+    return [], None
 
 
 def _terminos_caracteristicos(
@@ -257,22 +337,42 @@ def sugerir_arquetipos(
     n_terminos: int = 8,
     raiz_trabajo: Path | None = None,
 ) -> dict:
-    """Agrupa ítems de examen y tarea en `05_arquetipos_sugeridos.json`."""
+    """Agrupa ítems en unidades sugeridas del temario en `05_arquetipos_sugeridos.json`.
+
+    Si `k` no se pasa, usa el número de `[unidades]` en `materia.toml`/`materia.json` cuando
+    existen, o el `K` (2..14) de mejor coeficiente de silueta media sobre distancia coseno.
+    """
     base_dir = (raiz_trabajo or Path("trabajo")) / materia
     items = list(leer_jsonl(base_dir / "03_items.jsonl", Item))
     etiquetables = [
         it for it in items if not it.padre_id and it.tipo_doc in ("examen", "tarea")
     ]
     n = len(etiquetables)
-    k_eff = (
-        max(1, min(k, n))
-        if (k is not None and n > 0)
-        else (max(1, min(14, max(2, round(math.sqrt(n / 2.0))), n)) if n > 0 else 0)
-    )
-
     docs = [it.texto for it in etiquetables]
     vecs, _ = _vectores_tfidf_puro(docs)
-    grupos_idx = _agrupamiento_ward_puro(vecs, k_eff, semilla=semilla)
+
+    deps_proc = ["03_items.jsonl"]
+    unidades_cfg: list[str] = []
+    silueta_por_k: dict[str, float] = {}
+
+    if n == 0:
+        k_origen = "vacio"
+        grupos_idx: list[list[int]] = []
+    elif k is not None:
+        k_eff = max(1, min(k, n))
+        k_origen = "explicito"
+        grupos_idx = _agrupamiento_ward_puro(vecs, k_eff, semilla=semilla)
+    else:
+        unidades_cfg, cfg_nombre = _unidades_desde_config(base_dir)
+        if unidades_cfg and cfg_nombre:
+            k_eff = max(1, min(len(unidades_cfg), n))
+            k_origen = "unidades"
+            deps_proc.append(cfg_nombre)
+            grupos_idx = _agrupamiento_ward_puro(vecs, k_eff, semilla=semilla)
+        else:
+            _, grupos_idx, silueta_por_k = _seleccionar_k_silueta(vecs, semilla=semilla)
+            k_origen = "silueta"
+
     sil_global, sil_grupos = _silueta_media(vecs, grupos_idx)
 
     grupos_out: list[dict] = []
@@ -293,10 +393,12 @@ def sugerir_arquetipos(
         )
 
     rango_sil = [round(min(sil_grupos), 4), round(max(sil_grupos), 4)] if sil_grupos else [0.0, 0.0]
-    resultado = {
+    resultado: dict = {
         "materia": materia,
         "metodo": "tfidf_ward_puro",
+        "nivel": "unidad",
         "k": len(grupos_out),
+        "k_origen": k_origen,
         "n_items": n,
         "semilla": semilla,
         "exploratorio": n < 10,
@@ -306,8 +408,12 @@ def sugerir_arquetipos(
             "n": n,
         },
         "grupos": grupos_out,
-        "procedencia": construir_procedencia(base_dir, ("03_items.jsonl",)),
+        "procedencia": construir_procedencia(base_dir, tuple(deps_proc)),
     }
+    if unidades_cfg:
+        resultado["unidades_temario"] = unidades_cfg
+    if silueta_por_k:
+        resultado["silueta_por_k"] = silueta_por_k
     (base_dir / "05_arquetipos_sugeridos.json").write_text(
         json.dumps(resultado, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )

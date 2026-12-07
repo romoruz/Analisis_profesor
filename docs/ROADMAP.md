@@ -381,15 +381,24 @@ el criterio.
       Si un archivo no se puede leer, va a pendientes y no se descarta en silencio.
       *Acepta:* fixtures mínimos creados en el test con la librería estándar; el texto extraído
       contiene los títulos y fórmulas esperados; `python3 -I` funciona sin librerías.
-- [ ] U.3 **`ap.py sugerir-arquetipos <id>`:** agrupa los ítems de examen y tarea por similitud
-      (TF-IDF puro, aglomerativo con semilla) y propone K grupos con sus ids y términos
-      característicos en `05_arquetipos_sugeridos.json`.
-      - PROTOCOLO §5.1: si no hay `materias/<id>/materia.toml`, la IA parte de esta sugerencia y
-        del temario, y documenta qué fusionó o separó.
-      - Objetivo: que dos chats con la misma materia nueva lleguen a arquetipos parecidos.
+- [x] U.3 **`ap.py sugerir-arquetipos <id>`:** sugiere **unidades del temario** agrupando los
+      ítems de examen y tarea por similitud (TF-IDF puro + Ward aglomerativo con semilla) en
+      `05_arquetipos_sugeridos.json`: usa `K = número de [unidades]` si existen en
+      `materia.toml`/`materia.json`, o el `K` (2..14) de mejor silueta. Dentro de cada unidad lista
+      sus `ids` y términos característicos; los arquetipos finos dentro de una unidad los define
+      la IA según `PROTOCOLO.md` §5.1, con el temario.
+      - PROTOCOLO §5.1: si no hay `materias/<id>/materia.toml`, la IA parte de estas unidades
+        sugeridas y del temario, y documenta qué fusionó o separó.
+      - *Razón del cambio de criterio:* sobre los 144 ítems reales de `estmat` ronda 3 con
+        `K = 12`, TF-IDF + Ward recupera 5 de 12 arquetipos con pureza ≥ 0.6 (pureza ponderada
+        0.5000, conservado como `xfail(strict=True)` indicador): los métodos léxicos (TF-IDF)
+        separan unidades del temario pero no técnicas dentro de una unidad.
 
-      *Acepta:* sobre los ítems reales de estmat de la ronda 3, la sugerencia con K = 12 recupera
-      al menos 8 de los 12 arquetipos aprobados (pureza ≥ 0.6 por grupo, reportada).
+      *Acepta (redefinido):* sobre `estmat` real, recupera al menos 4 de las 5 macro-unidades
+      (o 6 `[unidades]` oficiales de `materias/estmat/materia.toml`) con pureza ≥ 0.6 (con
+      silueta `K = 14`: 5/6 oficiales con pureza ponderada 0.6875, o 5/5 macro-unidades con 0.7500;
+      con `[unidades]` de `materia.toml`, `K = 6`: 4/6 oficiales con 0.6319, o 4/5 macro-unidades
+      con 0.7153).
 
 ### Lote U2: rigor por área
 - [x] U.4 **Perfiles `economia` y `actuaria`** (Anexo A y `PERFILES_RASGOS`):

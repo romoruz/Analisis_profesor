@@ -84,7 +84,9 @@ def test_sugerir_arquetipos_mini_reproducible_y_formato(mini_dir: Path, tmp_path
 
     assert bytes1 == bytes2
     assert res1 == res2
+    assert res1["nivel"] == "unidad"
     assert res1["k"] == 3
+    assert res1["k_origen"] == "explicito"
     assert res1["semilla"] == 2026
     assert res1["n_items"] == 19
     assert res1["exploratorio"] is False
@@ -96,6 +98,84 @@ def test_sugerir_arquetipos_mini_reproducible_y_formato(mini_dir: Path, tmp_path
     for g in res1["grupos"]:
         assert g["ids"]
         assert g["terminos"]
+
+
+def test_sugerir_arquetipos_k_desde_unidades(mini_dir: Path, tmp_path: Path):
+    """Si k no se especifica y existen [unidades], usa K = numero de unidades."""
+    from analisis_profesor.arquetipos import sugerir_arquetipos
+    from analisis_profesor.esquemas import Item, escribir_jsonl
+    from analisis_profesor.segmentacion import segmentar_carpeta
+
+    raiz = tmp_path / "trabajo"
+    shutil.copytree(mini_dir, raiz / "mini")
+    segmentar_carpeta("mini", raiz_trabajo=raiz)
+    ruta_toml = raiz / "mini" / "materia.toml"
+    ruta_toml.write_text(
+        ruta_toml.read_text(encoding="utf-8")
+        + '\n[unidades]\nu1 = ["A", "B"]\nu2 = ["C"]\nu3 = ["D", "E"]\nu4 = ["F"]\n',
+        encoding="utf-8",
+    )
+
+    res = sugerir_arquetipos("mini", raiz_trabajo=raiz)
+    assert res["nivel"] == "unidad"
+    assert res["k_origen"] == "unidades"
+    assert res["k"] == 4
+    assert res["unidades_temario"] == ["u1", "u2", "u3", "u4"]
+    assert "materia.toml" in res["procedencia"]["entradas_sha256"]
+
+    # También debe leer [unidades] aunque aún no existan [arquetipos] en materia.toml
+    base_sin_arq = raiz / "sin_arq"
+    base_sin_arq.mkdir(parents=True)
+    items = [
+        Item(f"T1:{i}", "T1", "tarea", str(i), f"Ejercicio {i} tema matriz vector.")
+        for i in range(1, 7)
+    ]
+    escribir_jsonl(base_sin_arq / "03_items.jsonl", items)
+    (base_sin_arq / "materia.toml").write_text(
+        '[unidades]\nalgebra = []\ncalculo = []\nprobabilidad = []\n',
+        encoding="utf-8",
+    )
+    res_sa = sugerir_arquetipos("sin_arq", raiz_trabajo=raiz)
+    assert res_sa["k_origen"] == "unidades"
+    assert res_sa["k"] == 3
+    assert res_sa["exploratorio"] is True
+
+
+def test_sugerir_arquetipos_k_mejor_silueta_sin_unidades(mini_dir: Path, tmp_path: Path):
+    """Sin [unidades] ni --k, elige K en 2..14 que maximiza la silueta media."""
+    from analisis_profesor.arquetipos import sugerir_arquetipos
+    from analisis_profesor.esquemas import Item, escribir_jsonl
+    from analisis_profesor.segmentacion import segmentar_carpeta
+
+    raiz = tmp_path / "trabajo"
+    base = raiz / "separado"
+    base.mkdir(parents=True)
+    docs = [
+        "ecuacion diferencial lineal orden dos coeficientes constantes",
+        "ecuacion diferencial lineal homogenea coeficientes constantes",
+        "matriz simetrica valores propios vectores propios ortogonales",
+        "matriz definida positiva valores propios reales ortogonales",
+        "integral definida sustitucion trigonometrica cambio variable",
+        "integral impropia convergencia sustitucion cambio variable",
+    ]
+    items = [Item(f"E1:{i}", "E1", "examen", str(i), txt) for i, txt in enumerate(docs, start=1)]
+    escribir_jsonl(base / "03_items.jsonl", items)
+
+    res = sugerir_arquetipos("separado", raiz_trabajo=raiz)
+    assert res["k_origen"] == "silueta"
+    assert res["k"] == 3
+    assert res["exploratorio"] is True
+    assert res["silueta_por_k"]["3"] > res["silueta_por_k"]["2"]
+    assert res["silueta_por_k"]["3"] > res["silueta_por_k"]["4"]
+
+    # En mini (materia.toml sin [unidades]), K debe coincidir con el máximo de silueta_por_k
+    shutil.copytree(mini_dir, raiz / "mini")
+    segmentar_carpeta("mini", raiz_trabajo=raiz)
+    res_mini = sugerir_arquetipos("mini", raiz_trabajo=raiz)
+    assert res_mini["k_origen"] == "silueta"
+    assert 2 <= res_mini["k"] <= 14
+    max_sil = max(res_mini["silueta_por_k"].values())
+    assert res_mini["silueta_por_k"][str(res_mini["k"])] == max_sil
 
 
 def test_sugerir_arquetipos_exploratorio_si_n_menor_10(tmp_path: Path):
@@ -182,3 +262,53 @@ def test_acepta_u3_estmat_ronda3_real(tmp_path: Path):
     ev = evaluar_pureza(res["grupos"], et_map, umbral=0.6)
     assert ev["n_evaluados"] == 144
     assert len(ev["arquetipos_recuperados"]) >= 8
+
+
+@pytest.mark.real
+def test_acepta_u3_unidades_estmat_ronda3_real(tmp_path: Path):
+    """Acepta U.3 redefinido: sobre estmat real, recupera >= 4 unidades con pureza >= 0.6.
+
+    Verifica ambos caminos contra las [unidades] oficiales de `materias/estmat/materia.toml`:
+    sin `materia.toml` (K por silueta = 14) y con `materia.toml` (K = 6 unidades).
+    """
+    from analisis_profesor.arquetipos import evaluar_pureza, sugerir_arquetipos
+    from analisis_profesor.config import leer_config_materia
+
+    ruta_env = os.environ.get("AP_ESTMAT_RONDA3")
+    origen = Path(ruta_env) if ruta_env else RUTA_ESTMAT_RONDA3_DEFECTO
+    if not (origen / "03_items.jsonl").is_file() or not (origen / "05_etiquetas.csv").is_file():
+        pytest.skip(f"No existe corrida real de estmat ronda 3 en {origen}")
+
+    unidades_oficial = leer_config_materia(RAIZ / "materias" / "estmat" / "materia.toml")[
+        "unidades"
+    ]
+    arq_a_unidad = {arq: uni for uni, arqs in unidades_oficial.items() for arq in arqs}
+    with open(origen / "05_etiquetas.csv", encoding="utf-8", newline="") as f:
+        et_unidad = {
+            fila["item_id"]: arq_a_unidad[fila["arquetipo"]]
+            for fila in csv.DictReader(f)
+            if fila["arquetipo"] in arq_a_unidad
+        }
+
+    raiz = tmp_path / "trabajo"
+    destino = raiz / "estmat"
+    destino.mkdir(parents=True)
+    shutil.copy2(origen / "03_items.jsonl", destino / "03_items.jsonl")
+
+    # 1) Sin materia.toml -> K elegido por silueta
+    res_sil = sugerir_arquetipos("estmat", semilla=2026, raiz_trabajo=raiz)
+    assert res_sil["k_origen"] == "silueta"
+    ev_sil = evaluar_pureza(res_sil["grupos"], et_unidad, umbral=0.6)
+    assert ev_sil["n_evaluados"] == 144
+    assert len(ev_sil["arquetipos_recuperados"]) >= 4
+    assert ev_sil["pureza_ponderada"] >= 0.6
+
+    # 2) Con materia.toml oficial -> K = número de [unidades] (6)
+    shutil.copy2(RAIZ / "materias" / "estmat" / "materia.toml", destino / "materia.toml")
+    res_uni = sugerir_arquetipos("estmat", semilla=2026, raiz_trabajo=raiz)
+    assert res_uni["k_origen"] == "unidades"
+    assert res_uni["k"] == len(unidades_oficial)
+    ev_uni = evaluar_pureza(res_uni["grupos"], et_unidad, umbral=0.6)
+    assert ev_uni["n_evaluados"] == 144
+    assert len(ev_uni["arquetipos_recuperados"]) >= 4
+    assert ev_uni["pureza_ponderada"] >= 0.6

@@ -60,10 +60,12 @@ def main(argv: list[str] | None = None) -> int:
     s_sim.add_argument("materia", help="id de la materia en trabajo/<id>/")
     s_arq = sub.add_parser(
         "sugerir-arquetipos",
-        help="03_items.jsonl -> 05_arquetipos_sugeridos.json (TF-IDF puro + Ward)",
+        help="03_items.jsonl -> 05_arquetipos_sugeridos.json (unidades del temario, TF-IDF + Ward)",
     )
     s_arq.add_argument("materia", help="id de la materia en trabajo/<id>/")
-    s_arq.add_argument("--k", type=int, default=None, help="número de grupos a proponer")
+    s_arq.add_argument(
+        "--k", type=int, default=None, help="número de unidades (defecto: [unidades] o silueta)"
+    )
     s_arq.add_argument("--semilla", type=int, default=2026, help="semilla para desempates")
     s_plant = sub.add_parser(
         "plantilla-etiquetas", help="03_items.jsonl -> 05_etiquetas.csv con una fila por ítem"
@@ -226,14 +228,18 @@ def main(argv: list[str] | None = None) -> int:
 
         res = sugerir_arquetipos(a.materia, k=a.k, semilla=a.semilla)
         sil = res["silueta"]
+        origen = res.get("k_origen", "silueta")
         print(
-            f"Sugeridos {res['k']} grupos sobre {res['n_items']} ítems "
+            f"Unidades sugeridas: {res['k']} (origen={origen}) sobre {res['n_items']} ítems "
             f"(silueta media={sil['media']:.3f}, rango={sil['rango']}) "
             f"en trabajo/{a.materia}/05_arquetipos_sugeridos.json"
         )
         for g in res["grupos"]:
             terms = ", ".join(g["terminos"][:5])
-            print(f"  {g['grupo_id']} (n={g['n']}, ex={g['n_examen']}, ta={g['n_tarea']}): {terms}")
+            print(
+                f"  {g['grupo_id']} (n={g['n']}, ex={g['n_examen']}, ta={g['n_tarea']}): "
+                f"{terms}"
+            )
         return 0
     if a.cmd == "plantilla-etiquetas":
         ruta_items = Path("trabajo") / a.materia / "03_items.jsonl"
