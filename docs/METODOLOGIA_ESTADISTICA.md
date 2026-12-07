@@ -19,6 +19,11 @@ Cada paso de abajo dice qué se usa, por qué, y qué *no* se usa.
 | Proporción por fuente (p. ej. 9 de 13 de la tarea) | Beta(x + ½, n − x + ½) (Jeffreys) y su intervalo | Con n chico el intervalo de Wald falla; Jeffreys es la base natural del prior Beta del modelo |
 | Fórmulas | Similitud estructural (sympy/árbol) fusionada con léxica y semántica | TF-IDF falla con LaTeX desarmado |
 
+- **Alcance de la agrupación léxica (`sugerir-arquetipos`):** los métodos léxicos (TF-IDF)
+  separan unidades del temario pero no técnicas dentro de una unidad (5 de 12 arquetipos en
+  estmat, pureza 0.50); por eso `sugerir-arquetipos` sugiere unidades del temario y la IA define
+  los arquetipos finos dentro de cada unidad siguiendo `PROTOCOLO.md` §5.1.
+
 ## 2. Dificultad: tarea contra examen
 
 **Score.** Suma ponderada de rasgos de la rúbrica, reescalada a 0-10 (como en `legacy`). Bloom,
