@@ -8,11 +8,12 @@ Este repo tiene **dos** usos y un agente debe saber en cuál está:
 
 ## Roles en el desarrollo
 
-- **Implementador** (Antigravity en la laptop del dueño): toma UNA tarea de `docs/ROADMAP.md`,
-  la implementa en su rama, corre las pruebas, hace commit y push, y abre un PR.
-- **Orquestador y revisor** (Claude Code): revisa cada PR contra el "Acepta:" de su tarea,
-  pide cambios y mantiene el roadmap.
-- **Dueño** (humano): elige la tarea, prueba en los chats y hace merge.
+- **Implementador** (sesión de Claude Code): toma las tareas de su carril en
+  `docs/ROADMAP.md` (Fase F), una a la vez; la implementa en su rama, corre las pruebas, hace
+  commit y push, y abre un PR con un informe. No edita `docs/ROADMAP.md`.
+- **Orquestador y revisor** (Claude Code): asigna carriles, revisa cada PR contra el "Acepta:"
+  de su tarea, pide cambios, hace merge y mantiene el roadmap (marca las casillas).
+- **Dueño** (humano): prueba en los chats (Fase 2) y decide el alcance.
 
 ## Flujo
 
@@ -21,7 +22,9 @@ Este repo tiene **dos** usos y un agente debe saber en cuál está:
 3. Commits pequeños en español, en imperativo.
 4. Un PR por tarea. La descripción dice qué criterio cumple y cómo se verificó (comando y
    salida).
-5. Marca la casilla de la tarea en `docs/ROADMAP.md` en el mismo PR.
+5. La descripción del PR es un **informe**: tarea y criterio "Acepta:" punto por punto, archivos
+   tocados, decisiones tomadas, comandos con su salida (ruff, pytest, y los de aceptación), y lo
+   que quedó pendiente o dudoso. La casilla la marca el orquestador al hacer merge.
 
 ## Reglas duras
 
