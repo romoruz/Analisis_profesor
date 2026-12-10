@@ -277,3 +277,48 @@ def test_acepta_u8_backtesting_real_estmat_y_sd2(tmp_path: Path):
         d["baseline"] == "frecuencia_laplace" and d["metrica"] == "log_score"
         for d in res_sd2["modelo_no_gana_a"]
     )
+
+
+def test_u10_7_1_backtesting_usa_p_al_menos_uno_en_brier_y_log_score(
+    mini_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from analisis_profesor import backtesting
+    from analisis_profesor.backtesting import backtesting_materia
+
+    raiz = tmp_path / "trabajo"
+    _preparar_mini_4_examenes(mini_dir, raiz / "mini")
+    corre_real = backtesting.corre
+    visto: dict[str, dict] = {}
+
+    def _corre_falso(cfg, **kw):
+        res = corre_real(cfg, **kw)
+        # Preguntas esperadas > 1 y una probabilidad de presencia distinta por arquetipo.
+        res["p_base"] = {k: 1.5 for k in res["K"]}
+        res["p_al_menos_uno"] = {k: 0.25 + 0.1 * i for i, k in enumerate(res["K"])}
+        visto["res"] = res
+        return res
+
+    monkeypatch.setattr(backtesting, "corre", _corre_falso)
+    res = backtesting_materia(
+        "mini", raiz_trabajo=raiz, semilla=2026, n_simulaciones=300, n_rejilla=50,
+        n_remuestras=200, escribir_salida=False,
+    )
+    fila = res["examenes"][0]
+    k_lista = visto["res"]["K"]
+    pres = visto["res"]["p_al_menos_uno"]
+    obs = set(fila["arquetipos_observados"])
+    brier = sum((pres[k] - (1.0 if k in obs else 0.0)) ** 2 for k in k_lista) / len(k_lista)
+    assert fila["metricas"]["modelo"]["brier_arquetipos"] == pytest.approx(brier, abs=1e-6)
+    logs = [
+        -(
+            (1.0 if k in obs else 0.0) * math.log(pres[k])
+            + (0.0 if k in obs else 1.0) * math.log(1.0 - pres[k])
+        )
+        for k in k_lista
+    ]
+    assert fila["metricas"]["modelo"]["log_score"] == pytest.approx(
+        sum(logs) / len(logs), abs=1e-6
+    )
+    # El MAE por unidad sigue usando las esperadas (p_base = 1.5 por arquetipo).
+    det = fila["metricas"]["modelo"]["detalle_unidades"]
+    assert det["u_ab"]["esperadas"] == pytest.approx(3.0, abs=1e-6)

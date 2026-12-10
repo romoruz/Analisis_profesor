@@ -810,6 +810,12 @@ def corre(
             "ic_simulacion": ic_dem,
         }
 
+    if int(cfg.get("max_por_arquetipo", 1)) > 1 and ex:
+        # U.10.7.1: con repetidos `p_base` es el nº esperado de preguntas; la probabilidad de
+        # presencia (Brier/log score) es la fracción de exámenes con el arquetipo al menos una vez.
+        out["p_al_menos_uno"] = {
+            k: round(sum(1 for e in ex if k in e) / len(ex), 3) for k in k_lista
+        }
     if devolver_examenes:
         out["_examenes"] = ex  # para chequeos predictivos; el llamador lo retira antes de guardar
     out["p_grupos"] = p_grupos

@@ -996,3 +996,33 @@ def test_4_2_pesos_recencia_valor_conocido_y_validacion(tmp_path: Path):
     (carpeta / "materia.toml").write_text(base_toml + "semivida_semestres = 0\n", encoding="utf-8")
     with pytest.raises(ValueError, match="semivida_semestres"):
         leer_config_materia(carpeta)
+
+
+def test_u10_7_1_p_al_menos_uno_solo_con_repetidos_y_igual_al_recuento_directo():
+    """Con `max_por_arquetipo > 1` el JSON trae `p_al_menos_uno`; con 1, nada cambia."""
+    from analisis_profesor.modelo import corre
+
+    sin = corre(_cfg_seis_arquetipos({4: 1.0}), R=500, R_rejilla=0, semilla=2, malla=None)
+    assert "p_al_menos_uno" not in sin
+    explicito = corre(
+        _cfg_seis_arquetipos({4: 1.0}, max_por_arquetipo=1),
+        R=500,
+        R_rejilla=0,
+        semilla=2,
+        malla=None,
+    )
+    assert explicito == sin
+
+    cfg = _cfg_seis_arquetipos({9: 1.0}, max_por_arquetipo=3)  # q = 9 > |K| = 6
+    out = corre(cfg, R=600, R_rejilla=0, semilla=2, malla=None, devolver_examenes=True)
+    sim = out["_examenes"]
+    assert len(sim) == 600 and all(len(e) == 9 for e in sim)
+    assert any(len(set(e)) < len(e) for e in sim)  # hay repetidos
+    for k in out["K"]:
+        esperado = round(sum(1 for e in sim if k in e) / len(sim), 3)
+        assert out["p_al_menos_uno"][k] == esperado
+        assert 0.0 <= out["p_al_menos_uno"][k] <= 1.0
+        assert out["p_base"][k] >= out["p_al_menos_uno"][k]  # nº esperado >= prob. de presencia
+    assert max(out["p_base"].values()) > 1.0 or sum(out["p_base"].values()) == pytest.approx(
+        9.0, abs=0.01
+    )
