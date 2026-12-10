@@ -112,3 +112,40 @@ def test_skill_archivos_citados_existen_en_el_kit():
         assert ruta.split("/")[0] in RUTAS_DEL_KIT, f"{ruta} no viaja en el kit"
     assert (RAIZ / "scripts" / "empaquetar_kit.sh").is_file()
     assert "python ap.py" in texto
+
+
+# --- 5.3: Custom GPT y Gem -----------------------------------------------------------------
+
+LIMITE_INSTRUCCIONES = 8000  # caracteres que admite el campo Instructions de un Custom GPT
+PLATAFORMAS = ("chatgpt.md", "gemini.md")
+
+
+def _bloque_instrucciones(texto: str) -> str:
+    m = re.search(r"<!-- INSTRUCCIONES -->\n(.*?)\n<!-- /INSTRUCCIONES -->", texto, re.DOTALL)
+    assert m, "falta el bloque entre <!-- INSTRUCCIONES --> y <!-- /INSTRUCCIONES -->"
+    return m.group(1)
+
+
+@pytest.mark.parametrize("nombre", PLATAFORMAS)
+def test_instrucciones_caben_en_el_limite_de_la_plataforma(nombre: str):
+    texto = (RAIZ / "distribucion" / nombre).read_text(encoding="utf-8")
+    bloque = _bloque_instrucciones(texto)
+    assert 500 < len(bloque) <= LIMITE_INSTRUCCIONES, len(bloque)
+    # Remiten al protocolo en vez de copiarlo.
+    assert "PROTOCOLO.md" in bloque and "ap.py" in bloque
+    assert not PATRON_LLAVE.search(texto)
+
+
+@pytest.mark.parametrize("nombre", PLATAFORMAS)
+def test_archivos_citados_por_gpt_y_gem_existen_en_el_kit(nombre: str):
+    texto = (RAIZ / "distribucion" / nombre).read_text(encoding="utf-8")
+    citados = archivos_citados(texto)
+    assert {"PROTOCOLO.md", "ap.py", "scripts/empaquetar_kit.sh"} <= citados
+    for ruta in sorted(citados):
+        if ruta in ("kit_analisis_profesor.zip", "scripts/empaquetar_kit.sh"):
+            continue
+        existe = bool(list(RAIZ.glob(ruta))) if "*" in ruta else (RAIZ / ruta.rstrip("/")).exists()
+        assert existe, f"{nombre} cita {ruta} y no existe"
+        assert ruta.split("/")[0] in RUTAS_DEL_KIT, f"{ruta} no viaja en el kit"
+    # Dice qué cargar como conocimiento.
+    assert "Knowledge" in texto and "kit_analisis_profesor.zip" in texto
