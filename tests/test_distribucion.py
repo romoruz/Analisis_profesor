@@ -1,6 +1,7 @@
 """Tests de la Fase 5 (distribución): release, skill, instrucciones de GPT/Gem y comandos."""
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import zipfile
@@ -48,3 +49,66 @@ def test_el_zip_del_kit_incluye_distribucion_y_no_legacy_ni_tests():
     nombres = zf.namelist()
     assert any(n.endswith("/distribucion/README.md") for n in nombres)
     assert not any("/legacy/" in n or "/tests/" in n for n in nombres)
+
+
+# --- 5.2: Claude Skill ----------------------------------------------------------------------
+
+SKILL = RAIZ / "distribucion" / "claude-skill" / "SKILL.md"
+# Lo que `scripts/empaquetar_kit.sh` mete en el zip del kit.
+RUTAS_DEL_KIT = ("PROTOCOLO.md", "README.md", "LICENSE", "ap.py", "pyproject.toml", "src",
+                 "plantillas", "materias", "distribucion")
+PATRON_LLAVE = re.compile(
+    r"sk-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,}|(?i:api[_-]?key)\s*[:=]\s*['\"]?[A-Za-z0-9]{12,}"
+)
+
+
+def _frontmatter(texto: str) -> dict[str, str]:
+    assert texto.startswith("---\n"), "el frontmatter debe abrir en la primera línea"
+    cierre = texto.index("\n---\n", 4)
+    campos: dict[str, str] = {}
+    for linea in texto[4:cierre].splitlines():
+        clave, sep, valor = linea.partition(":")
+        assert sep, f"línea de frontmatter inválida: {linea!r}"
+        campos[clave.strip()] = valor.strip()
+    return campos
+
+
+def test_skill_frontmatter_valido():
+    campos = _frontmatter(SKILL.read_text(encoding="utf-8"))
+    assert set(campos) == {"name", "description"}
+    assert re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", campos["name"]) and len(campos["name"]) <= 64
+    assert 40 <= len(campos["description"]) <= 1024
+
+
+def test_skill_sin_llaves_de_api():
+    assert not PATRON_LLAVE.search(SKILL.read_text(encoding="utf-8"))
+    assert PATRON_LLAVE.search("api_key = abcdef1234567890")  # el detector detecta
+
+
+SALIDAS_DEL_PROTOCOLO = frozenset(
+    {"supuestos.md", "FICHA_TECNICA.md", "GUIA_PARCIAL.md", "SIMULACROS.md", "SOLUCIONES.md"}
+)
+
+
+def archivos_citados(texto: str) -> set[str]:
+    """Rutas entre comillas invertidas que el documento cita como archivos del kit."""
+    out = set()
+    for c in re.findall(r"`([^`\s]+)`", texto):
+        if c.startswith((".", "http", "trabajo")) or "<" in c or c in SALIDAS_DEL_PROTOCOLO:
+            continue
+        if "/" in c or re.search(r"\.(?:md|py|toml|sh|zip)$", c):
+            out.add(c)
+    return out
+
+
+def test_skill_archivos_citados_existen_en_el_kit():
+    texto = SKILL.read_text(encoding="utf-8")
+    citados = archivos_citados(texto)
+    assert {"PROTOCOLO.md", "ap.py", "scripts/empaquetar_kit.sh"} <= citados
+    for ruta in sorted(citados):
+        if ruta in ("kit_analisis_profesor.zip", "scripts/empaquetar_kit.sh"):
+            continue  # el zip es el kit; el script que lo arma vive en el repo, no dentro
+        assert (RAIZ / ruta.rstrip("/")).exists(), f"SKILL.md cita {ruta} y no existe"
+        assert ruta.split("/")[0] in RUTAS_DEL_KIT, f"{ruta} no viaja en el kit"
+    assert (RAIZ / "scripts" / "empaquetar_kit.sh").is_file()
+    assert "python ap.py" in texto
