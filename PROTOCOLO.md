@@ -230,6 +230,11 @@ python ap.py modelo <id>
 Los pesos del material, el molde, la rotación y el formato salen **automáticamente** de
 `05_etiquetas.csv` y `materia.toml`. No los inventes a mano.
 
+**Recencia (opcional).** `[modelo] semivida_semestres = <x>` hace que cada examen del molde pese
+`0.5 ** (antigüedad / x)` (antigüedad en semestres desde `objetivo.fecha`). Sin esa clave todos
+pesan igual. No la actives "porque sí": compara con `python ap.py backtesting <id>` con y sin ella
+(ver `docs/pruebas_chat/recencia_2026-12-10.md`) y reporta ambos resultados.
+
 **Exámenes con más preguntas que arquetipos (`q > |K|`).** Por defecto un arquetipo aparece como
 máximo una vez por examen simulado (`[modelo] max_por_arquetipo = 1`), así que un tamaño `q`
 mayor que el número de arquetipos nunca se acepta (`07_modelo.json` lo avisa en `avisos_modelo`).

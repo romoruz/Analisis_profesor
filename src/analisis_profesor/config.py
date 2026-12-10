@@ -357,6 +357,11 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
     modelo["beta"] = float(modelo["beta"])
     modelo["suavizado"] = float(modelo["suavizado"])
     modelo["rho"] = float(modelo["rho"])
+    if modelo.get("semivida_semestres") is not None:
+        # 4.2: recencia opcional; sin esta clave el modelo no pondera por antigüedad.
+        modelo["semivida_semestres"] = float(modelo["semivida_semestres"])
+        if not modelo["semivida_semestres"] > 0:
+            raise ValueError("modelo.semivida_semestres debe ser > 0")
     modelo["max_por_arquetipo"] = int(modelo["max_por_arquetipo"])
     if modelo["max_por_arquetipo"] < 1:
         raise ValueError("modelo.max_por_arquetipo debe ser un entero >= 1")
