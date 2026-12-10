@@ -16,6 +16,17 @@ _PATRON_EJERCICIO = r"^##\s+(?:Ejercicio|Exercise|Problem|Question)\s+(\d+[a-zA-
 _PATRON_SECCION = r"^##\s+(.+?)\s*$"
 _PATRON_INCISO = r"^###\s+([a-z])\)\s*$"
 
+# Encabezados de ítems en texto crudo (salida de la ingesta, sin pasar por el paso 2):
+# `1. (25 points)`, `Problem 1:`, `Problem 2 (20 pts)`, `Pregunta 3. (2.5 puntos)`.
+_PUNTOS_RE = r"\(\s*(\d+(?:\.\d+)?)\s*(?:points?|pts?\.?|puntos?)\s*\)"
+_CRUDO_PROBLEMA = re.compile(
+    r"^[ \t]*(?:Problem|Question|Exercise|Pregunta|Ejercicio)[ \t]+(\d{1,2})[ \t]*[:.)\-]?",
+    re.IGNORECASE | re.MULTILINE,
+)
+_CRUDO_NUMERADO = re.compile(
+    rf"^[ \t]*(\d{{1,2}})[ \t]*[.)][ \t]*(?={_PUNTOS_RE})", re.MULTILINE | re.IGNORECASE
+)
+
 
 def _limpiar_calificaciones(valor: str) -> list[float] | None:
     sin_com = re.split(r"\s*(?:<-|#)", valor, maxsplit=1)[0].strip()
@@ -72,6 +83,37 @@ def _bloques_h2(cuerpo: str, patron: str) -> list[tuple[re.Match[str], str]]:
     return bloques
 
 
+def _bloques_crudos(texto: str) -> list[tuple[str, float | None, str]]:
+    """Ítems `(número, puntos, texto)` de texto crudo con encabezados `N. (X points)`/`Problem N:`.
+
+    Solo cuenta la numeración consecutiva que empieza en 1 (un `Problem 3` citado dentro de
+    un enunciado no abre un ítem). Se usa solo cuando el documento no tiene encabezados `##`.
+    """
+    candidatos = sorted(
+        (m for rx in (_CRUDO_NUMERADO, _CRUDO_PROBLEMA) for m in rx.finditer(texto)),
+        key=lambda m: m.start(),
+    )
+    aceptados: list[re.Match[str]] = []
+    esperado = 1
+    for m in candidatos:
+        if int(m.group(1)) == esperado:
+            aceptados.append(m)
+            esperado += 1
+    bloques: list[tuple[str, float | None, str]] = []
+    for idx, m in enumerate(aceptados):
+        fin = aceptados[idx + 1].start() if idx + 1 < len(aceptados) else len(texto)
+        resto = texto[m.end() : fin]
+        linea, _, tras = resto.partition("\n")
+        m_pts = re.search(_PUNTOS_RE, linea, re.IGNORECASE) or re.search(
+            _PUNTOS_RE, resto[:200], re.IGNORECASE
+        )
+        pts = float(m_pts.group(1)) if m_pts else None
+        enunciado = re.sub(_PUNTOS_RE, "", linea, count=1, flags=re.IGNORECASE).strip(" :.-\t")
+        cuerpo = f"{enunciado}\n{tras}".strip() if enunciado else tras.strip()
+        bloques.append((m.group(1), pts, cuerpo))
+    return bloques
+
+
 def _partir_incisos(cuerpo: str) -> list[tuple[str, str]]:
     cabeceras = list(re.finditer(_PATRON_INCISO, cuerpo, re.MULTILINE | re.IGNORECASE))
     if not cabeceras:
@@ -92,6 +134,48 @@ def segmentar_documento(ruta: Path) -> list[Item]:
     doc_id = ruta.stem
     tipo, fecha, parcial, calificaciones, cuerpo = _parsear_cabecera(texto, doc_id)
     items: list[Item] = []
+
+    if tipo == "examen" and not re.search(r"^##\s", cuerpo, re.MULTILINE):
+        crudos = _bloques_crudos(texto)
+        if calificaciones is not None and len(calificaciones) != len(crudos):
+            raise ValueError(
+                f"{ruta.name}: calificacion_alumno tiene {len(calificaciones)} valores "
+                f"pero hay {len(crudos)} preguntas"
+            )
+        for idx, (n, pts_max, cuerpo_item) in enumerate(crudos):
+            items.append(
+                Item(
+                    id=f"{doc_id}:Q{n}",
+                    documento_id=doc_id,
+                    tipo_doc="examen",
+                    numero=n,
+                    texto=cuerpo_item,
+                    padre_id="",
+                    fecha=fecha,
+                    parcial=parcial,
+                    puntos_max=pts_max,
+                    puntos_obtenidos=calificaciones[idx] if calificaciones is not None else None,
+                    optativa=False,
+                )
+            )
+        return items
+
+    if tipo == "tarea" and not re.search(r"^##\s", cuerpo, re.MULTILINE):
+        for n, _pts, cuerpo_item in _bloques_crudos(texto):
+            items.append(
+                Item(
+                    id=f"{doc_id}:{n}",
+                    documento_id=doc_id,
+                    tipo_doc="tarea",
+                    numero=n,
+                    texto=cuerpo_item,
+                    padre_id="",
+                    fecha=fecha,
+                    parcial=parcial,
+                )
+            )
+        if items:
+            return items
 
     if tipo == "examen":
         bloques = _bloques_h2(cuerpo, _PATRON_PREGUNTA)

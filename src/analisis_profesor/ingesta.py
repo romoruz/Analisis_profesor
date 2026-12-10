@@ -8,6 +8,7 @@ import unicodedata
 import zipfile
 from collections.abc import Iterable
 from dataclasses import asdict, fields
+from datetime import date
 from pathlib import Path, PurePosixPath
 
 from analisis_profesor.esquemas import Documento
@@ -20,7 +21,6 @@ EXTENSIONES_IMAGEN = frozenset(
 EXTENSIONES_TEXTO = frozenset({".txt", ".md"})
 EXTENSIONES_MATERIAL = EXTENSIONES_IMAGEN | EXTENSIONES_TEXTO | EXTENSIONES_OFIMATICA | {".pdf"}
 NOMBRES_IGNORADOS = frozenset({".DS_Store", "Thumbs.db", "desktop.ini", ".gitkeep"})
-MIN_CHARS_POR_PAGINA = 200
 
 MESES_ES = {
     "enero": 1,
@@ -38,16 +38,41 @@ MESES_ES = {
     "diciembre": 12,
 }
 
+MESES_EN = {
+    "january": 1, "jan": 1,
+    "february": 2, "feb": 2,
+    "march": 3, "mar": 3,
+    "april": 4, "apr": 4,
+    "may": 5,
+    "june": 6, "jun": 6,
+    "july": 7, "jul": 7,
+    "august": 8, "aug": 8,
+    "september": 9, "sept": 9, "sep": 9,
+    "october": 10, "oct": 10,
+    "november": 11, "nov": 11,
+    "december": 12, "dec": 12,
+}
+
+_MES_EN = "|".join(sorted(MESES_EN, key=len, reverse=True))
+_ORDINAL = r"(?:st|nd|rd|th)?"
+
 _REGLAS_TIPO_NOMBRE: tuple[tuple[str, str, str | None], ...] = (
     (
         "pauta",
         r"(?:^|[^a-z0-9])(pauta(?:s)?|solucion(?:es|ario)?|resuelto(?:s)?"
-        r"|solution(?:s)?|answer[\s_-]?keys?)(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
+        r"|solution(?:s)?|answer[\s_-]?keys?|sol|soln|solns|answers?)(?:[_-]?\d+)?(?:[^a-z0-9]|$)"
+        r"|(?<=\d)(?:sol|soln|solns)(?:[^a-z0-9]|$)",
         None,
     ),
     (
         "temario",
         r"(?:^|[^a-z0-9])(temario|syllabus|programa|calendario)(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
+        None,
+    ),
+    (
+        "notas",
+        r"(?:^|[^a-z0-9])(?:equation|formula|cheat|reference)[\s_-]?sheets?(?:[^a-z0-9]|$)"
+        r"|^(?:(?:e|exam|final|quiz|midterm)[\s_-]*\d*[\s_-]*)?(?:equations?|formulas?)$",
         None,
     ),
     (
@@ -94,6 +119,11 @@ _REGLAS_TIPO_TEXTO: tuple[tuple[str, str], ...] = (
         r"(?:[^a-z0-9]|$)",
     ),
     ("temario", r"(?:^|[^a-z0-9])(temario|bibliografia|syllabus)(?:[^a-z0-9]|$)"),
+    (
+        "notas",
+        r"(?:^|[^a-z0-9])((?:equation|formula|cheat|reference)\s+sheets?"
+        r"|hoja\s+de\s+(?:formulas|ecuaciones))(?:[^a-z0-9]|$)",
+    ),
     (
         "examen",
         r"(?:^|[^a-z0-9])(examen\s+(?:parcial|final)|(?:primer|segundo|tercer)\s+parcial"
@@ -206,6 +236,24 @@ def _fecha_en_texto(texto: str) -> str:
         dia, mes, anio = int(m.group(1)), MESES_ES[m.group(2)], int(m.group(3))
         if 1 <= dia <= 31:
             return f"{anio:04d}-{mes:02d}-{dia:02d}"
+    return _fecha_en_ingles(texto)
+
+
+def _fecha_en_ingles(texto: str) -> str:
+    """`March 1, 2010`, `Monday, December 15, 2008`, `Dec. 15, 2008`, `15 December 2008`."""
+    norm = texto.lower()
+    candidatos = (
+        rf"\b({_MES_EN})\.?\s+(\d{{1,2}}){_ORDINAL},?\s+(20\d{{2}})(?!\d)",
+        rf"(?<!\d)(\d{{1,2}}){_ORDINAL}\s+(?:of\s+)?({_MES_EN})\.?,?\s+(20\d{{2}})(?!\d)",
+    )
+    for idx, patron in enumerate(candidatos):
+        for m in re.finditer(patron, norm):
+            mes_txt, dia_txt = (m.group(1), m.group(2)) if idx == 0 else (m.group(2), m.group(1))
+            dia, anio = int(dia_txt), int(m.group(3))
+            try:
+                return date(anio, MESES_EN[mes_txt], dia).isoformat()
+            except ValueError:
+                continue
     return ""
 
 
@@ -218,12 +266,14 @@ def adivinar_fecha(nombre: str, carpeta: str = "", texto: str = "") -> str:
     )
 
 
-def _parcial_en_texto(texto: str) -> str:
+def _parcial_en_texto(texto: str, permitir_p_suelta: bool = True) -> str:
     norm = _sin_acentos(texto)
-    for patron in (
-        r"(?:^|[^a-z0-9])p0*([1-9])(?:[^a-z0-9]|$)",
-        r"(?:parcial|prueba|midterm)\s*[_-]?\s*0*([1-9])(?:[^a-z0-9]|$)",
-    ):
+    patrones = [
+        r"(?:parcial|prueba|midterm|quiz|exam|examen)\s*[_-]?\s*0*([1-9])(?:[^a-z0-9]|sol|$)",
+    ]
+    if permitir_p_suelta:
+        patrones.insert(0, r"(?:^|[^a-z0-9])p0*([1-9])(?:[^a-z0-9]|$)")
+    for patron in patrones:
         m = re.search(patron, norm)
         if m:
             return f"P{m.group(1)}"
@@ -240,12 +290,19 @@ def _parcial_en_texto(texto: str) -> str:
     return ""
 
 
-def adivinar_parcial(nombre: str, carpeta: str = "", texto: str = "") -> str:
-    """Deduce el parcial (P1, P2, final) por prioridad: nombre, carpeta inmediata, texto."""
+def adivinar_parcial(
+    nombre: str, carpeta: str = "", texto: str = "", tipo: str = ""
+) -> str:
+    """Deduce el parcial (P1, P2, final) por prioridad: nombre, carpeta inmediata, texto.
+
+    Con `tipo` distinto de examen/pauta, un `P<n>` suelto en el texto no cuenta (suele ser un
+    símbolo del contenido, no un parcial); el nombre y la carpeta sí.
+    """
+    p_suelta_texto = tipo in ("", "examen", "pauta")
     return (
         _parcial_en_texto(Path(nombre).stem)
         or _parcial_en_texto(carpeta)
-        or _parcial_en_texto(texto[:1500])
+        or _parcial_en_texto(texto[:1500], permitir_p_suelta=p_suelta_texto)
     )
 
 
@@ -324,6 +381,7 @@ def ingestar(
     docs: list[Documento] = []
     usados_id: set[str] = set()
     vistos_hash: dict[str, str] = {}
+    motivos_pendiente: dict[str, str] = {}
 
     for rel in relativos:
         abs_ruta = crudo_dir / rel
@@ -355,12 +413,17 @@ def ingestar(
         es_ofimatica = ext in EXTENSIONES_OFIMATICA
         es_imagen = ext in EXTENSIONES_IMAGEN
         nota_error = ""
+        motivo_pdf = ""
+        pdf_sospechoso = False
 
         if es_pdf:
             res_pdf = extraer_pdf(abs_ruta)
             metodo = res_pdf.metodo
             texto = res_pdf.texto
-            poco_texto = res_pdf.chars_por_pagina < MIN_CHARS_POR_PAGINA
+            decision = res_pdf.decision()
+            poco_texto = decision.texto_insuficiente
+            motivo_pdf = decision.motivo if decision.necesita else ""
+            pdf_sospechoso = decision.necesita and not poco_texto
         elif es_texto:
             texto = abs_ruta.read_text(encoding="utf-8", errors="replace")
             metodo = "texto"
@@ -385,8 +448,13 @@ def ingestar(
         carpeta = _carpeta_inmediata(rel, raiz_envoltura)
         tipo = adivinar_tipo(rel.name, carpeta, texto)
         fecha = adivinar_fecha(rel.name, carpeta, texto)
-        parcial = adivinar_parcial(rel.name, carpeta, texto)
-        necesita = es_imagen or ((es_pdf or es_ofimatica) and poco_texto) or (tipo == "examen")
+        parcial = adivinar_parcial(rel.name, carpeta, texto, tipo)
+        necesita = (
+            es_imagen
+            or ((es_pdf or es_ofimatica) and poco_texto)
+            or pdf_sospechoso
+            or (tipo == "examen")
+        )
 
         if (((es_pdf or es_ofimatica) and not poco_texto) or es_texto) and texto.strip():
             etiqueta_parcial = parcial or doc_id
@@ -396,7 +464,10 @@ def ingestar(
                 cabecera + texto.strip() + "\n", encoding="utf-8"
             )
 
-        notas_doc = "; ".join(p for p in (nota_error, nota_dup) if p)
+        if pdf_sospechoso:
+            motivos_pendiente[rel_posix] = motivo_pdf
+        partes_notas = (nota_error, motivo_pdf if pdf_sospechoso else "", nota_dup)
+        notas_doc = "; ".join(p for p in partes_notas if p)
         docs.append(
             Documento(
                 id=doc_id,
@@ -412,7 +483,13 @@ def ingestar(
         )
 
     escribir_inventario(base / "01_inventario.csv", docs)
-    pendientes = [d.archivo for d in docs if d.necesita_transcripcion]
+    pendientes = [
+        f"{d.archivo}  # {motivos_pendiente[d.archivo]}"
+        if d.archivo in motivos_pendiente
+        else d.archivo
+        for d in docs
+        if d.necesita_transcripcion
+    ]
     contenido_pend = ("\n".join(pendientes) + "\n") if pendientes else ""
     (base / "pendientes_transcripcion.txt").write_text(contenido_pend, encoding="utf-8")
     return docs
