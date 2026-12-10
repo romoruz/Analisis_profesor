@@ -1,0 +1,33 @@
+# Ejemplo de materia.toml para el perfil `general` (ficticio; ver PROTOCOLO Anexo A).
+# Copia este archivo a trabajo/<id>/materia.toml y cambia los datos por los de tu curso.
+id = "ejemplo_general"
+nombre = "Cálculo Aplicado"
+profesor = "Apellido"
+semestre = "2026-II"
+perfil = "general"
+
+[objetivo]
+parcial = "P2"
+fecha = "2026-10-15"
+molde = ["P1_2025-04-10", "P1_2026-04-15"]
+
+[formato]
+preguntas = { "4" = 1.0 }
+minutos = [75, 100]
+puntos_por_pregunta = [2.5, 2.5, 2.5, 2.5]
+
+[arquetipos]
+A = ["Derivación y optimización", 20]
+B = ["Integración y aplicaciones", 25]
+C = ["Series y aproximación", 30]
+D = ["Ecuaciones separables", 35]
+
+[unidades]
+diferencial = ["A"]
+integral = ["B", "C", "D"]
+
+[modelo]
+semilla = 2026
+beta = 6
+suavizado = 0.3
+rho = 0.6

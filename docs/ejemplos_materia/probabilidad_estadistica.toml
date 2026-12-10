@@ -1,0 +1,33 @@
+# Ejemplo de materia.toml para el perfil `probabilidad_estadistica` (ficticio; ver PROTOCOLO Anexo A).
+# Copia este archivo a trabajo/<id>/materia.toml y cambia los datos por los de tu curso.
+id = "ejemplo_probabilidad_estadistica"
+nombre = "Inferencia Estadística"
+profesor = "Apellido"
+semestre = "2026-II"
+perfil = "probabilidad_estadistica"
+
+[objetivo]
+parcial = "P2"
+fecha = "2026-10-15"
+molde = ["P1_2025-04-10", "P1_2026-04-15"]
+
+[formato]
+preguntas = { "4" = 1.0 }
+minutos = [75, 100]
+puntos_por_pregunta = [2.5, 2.5, 2.5, 2.5]
+
+[arquetipos]
+A = ["Estimación por máxima verosimilitud", 20]
+B = ["Distribución de un estadístico", 25]
+C = ["Pruebas de hipótesis", 30]
+D = ["Intervalos de confianza", 35]
+
+[unidades]
+estimacion = ["A", "D"]
+contraste = ["B", "C"]
+
+[modelo]
+semilla = 2026
+beta = 6
+suavizado = 0.3
+rho = 0.6

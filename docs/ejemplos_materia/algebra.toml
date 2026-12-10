@@ -1,0 +1,33 @@
+# Ejemplo de materia.toml para el perfil `algebra` (ficticio; ver PROTOCOLO Anexo A).
+# Copia este archivo a trabajo/<id>/materia.toml y cambia los datos por los de tu curso.
+id = "ejemplo_algebra"
+nombre = "Álgebra Lineal II"
+profesor = "Apellido"
+semestre = "2026-II"
+perfil = "algebra"
+
+[objetivo]
+parcial = "P2"
+fecha = "2026-10-15"
+molde = ["P1_2025-04-10", "P1_2026-04-15"]
+
+[formato]
+preguntas = { "4" = 1.0 }
+minutos = [75, 100]
+puntos_por_pregunta = [2.5, 2.5, 2.5, 2.5]
+
+[arquetipos]
+A = ["Diagonalización y valores propios", 20]
+B = ["Espacios con producto interno", 25]
+C = ["Demostración sobre subespacios", 30]
+D = ["Formas canónicas", 35]
+
+[unidades]
+matrices = ["A", "B"]
+estructura = ["C", "D"]
+
+[modelo]
+semilla = 2026
+beta = 6
+suavizado = 0.3
+rho = 0.6
