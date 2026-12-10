@@ -256,3 +256,73 @@ def test_items_sd2_real(sd2_dir: Path, tmp_path: Path):
     assert {"T4:3a", "T4:13b", "T4:13c", "T4:14a", "T1:19"}.issubset(fuentes_mapeadas)
     ids_en_jsonl = {it.id for it in leer_jsonl(raiz_trabajo / "sd2" / "03_items.jsonl", Item)}
     assert fuentes_mapeadas.issubset(ids_en_jsonl)
+
+
+# --- U.10.3: encabezados de ítems en inglés sobre texto crudo ---
+
+
+def _escribir_crudo(tmp_path: Path, nombre: str, tipo: str, cuerpo: str) -> Path:
+    ruta = tmp_path / f"{nombre}.md"
+    ruta.write_text(f"# curso - P1 - 2010-03-01\ntipo: {tipo}\n\n{cuerpo}\n", encoding="utf-8")
+    return ruta
+
+
+def test_u10_3_items_crudo_numerado_con_puntos(tmp_path: Path):
+    from analisis_profesor.segmentacion import segmentar_documento
+
+    ruta = _escribir_crudo(
+        tmp_path,
+        "P1_2010-03-01",
+        "examen",
+        "Name: ____\n\n1. (25 points) Find the eigenvalues of A.\nShow work.\n\n"
+        "2. (30 points) Solve Ax = b. See Problem 3 below.\n\n"
+        "3. (45 points) Prove it.\n",
+    )
+    items = segmentar_documento(ruta)
+    assert [(it.id, it.puntos_max) for it in items] == [
+        ("P1_2010-03-01:Q1", 25.0),
+        ("P1_2010-03-01:Q2", 30.0),
+        ("P1_2010-03-01:Q3", 45.0),
+    ]
+    assert "eigenvalues" in items[0].texto and "(25 points)" not in items[0].texto
+    assert items[0].parcial == "P1" and items[0].fecha == "2010-03-01"
+
+
+def test_u10_3_items_crudo_problem_n_con_puntos(tmp_path: Path):
+    from analisis_profesor.segmentacion import segmentar_documento
+
+    ruta = _escribir_crudo(
+        tmp_path,
+        "P2_2010-04-07",
+        "examen",
+        "Problem 1: (20 points) Compute the determinant.\n"
+        "Problem 2 (30 pts): Find the null space.\n"
+        "Problem 3. Short answer, 50 points total.\n(50 points)\n",
+    )
+    items = segmentar_documento(ruta)
+    assert [it.numero for it in items] == ["1", "2", "3"]
+    assert [it.puntos_max for it in items] == [20.0, 30.0, 50.0]
+    assert items[0].texto.startswith("Compute the determinant")
+
+
+def test_u10_3_items_crudo_mezcla_y_sin_encabezados(tmp_path: Path):
+    from analisis_profesor.segmentacion import segmentar_documento
+
+    # Referencias a "Problem 3" dentro del texto no abren un ítem fuera de secuencia.
+    cuerpo = "Problem 1: Do this. See Problem 3 in the book.\nProblem 2: Do that."
+    ruta = _escribir_crudo(tmp_path, "T1", "tarea", cuerpo)
+    assert [it.numero for it in segmentar_documento(ruta)] == ["1", "2"]
+    vacio = _escribir_crudo(tmp_path, "P9", "examen", "Just some prose without headers.")
+    assert segmentar_documento(vacio) == []
+
+
+def test_u10_3_formato_con_encabezados_h2_no_cambia(tmp_path: Path):
+    from analisis_profesor.segmentacion import segmentar_documento
+
+    ruta = _escribir_crudo(
+        tmp_path, "P1_2026-01-01", "examen", "## Pregunta 1 (2.5 puntos)\nTexto uno.\n"
+        "## Pregunta 2 (2.5 puntos)\n1. (25 points) texto interno.\n",
+    )
+    items = segmentar_documento(ruta)
+    assert [it.id for it in items] == ["P1_2026-01-01:Q1", "P1_2026-01-01:Q2"]
+    assert items[0].puntos_max == 2.5

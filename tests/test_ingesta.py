@@ -486,3 +486,123 @@ def test_u10_2_fechas_en_espanol_no_cambian():
     assert adivinar_fecha("doc.pdf", texto="1 de marzo del 2010") == "2010-03-01"
     assert adivinar_fecha("P1_2026-03-04.jpg") == "2026-03-04"
     assert adivinar_fecha("doc.pdf", texto="05/03/2010") == "2010-03-05"
+
+
+# --- U.10.3: criterio único de transcripción, imágenes por página y matrices partidas ---
+
+_TEXTO_LARGO = "Let A be a matrix and find its eigenvalues. " * 8  # > 200 caracteres
+
+
+def test_u10_3_criterio_una_pagina_con_imagen_y_poco_texto_va_a_pendientes():
+    from analisis_profesor.pdf import criterio_transcripcion
+
+    d = criterio_transcripcion([_TEXTO_LARGO, "x = 1", _TEXTO_LARGO], imagenes=(0, 1, 0))
+    assert d.necesita and d.paginas_imagen_poco_texto == (2,)
+    assert "página" in d.motivo and "imagen" in d.motivo and "2" in d.motivo
+    # Sin imágenes en esa página, o con texto suficiente, el motivo no aparece.
+    assert not criterio_transcripcion([_TEXTO_LARGO] * 3, imagenes=(1, 1, 0)).necesita
+    d2 = criterio_transcripcion([_TEXTO_LARGO, "x = 1", _TEXTO_LARGO], imagenes=(0, 0, 0))
+    assert not d2.paginas_imagen_poco_texto
+
+
+def test_u10_3_criterio_texto_insuficiente_y_sin_paginas():
+    from analisis_profesor.pdf import criterio_transcripcion
+
+    assert criterio_transcripcion([]).necesita
+    d = criterio_transcripcion(["corto"] * 3)
+    assert d.necesita and d.texto_insuficiente
+
+
+def test_u10_3_matriz_partida_en_columnas():
+    from analisis_profesor.pdf import criterio_transcripcion
+
+    rota = _TEXTO_LARGO + "\nA =\n" + "\n".join(["1", "0", "-2", "3", "4", "5", "6"]) + "\n"
+    d = criterio_transcripcion([rota])
+    assert d.necesita and d.paginas_matriz_partida == (1,) and "matriz" in d.motivo
+    # Una lista corta de números no es una matriz partida.
+    assert not criterio_transcripcion([_TEXTO_LARGO + "\n1\n2\n3\n"]).necesita
+
+
+def test_u10_3_mismo_texto_en_todos_los_lectores_mismo_resultado(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """El mismo contenido con el relleno propio de cada lector da el mismo veredicto."""
+    import analisis_profesor.pdf as pdf_mod
+
+    ruta = tmp_path / "doc.pdf"
+    ruta.write_bytes(b"%PDF-1.4\n")
+    base = ["Compute the determinant of A and explain every step carefully. " * 3, "Figure only"]
+    # pdftotext -layout rellena con columnas de espacios y saltos extra; fitz no.
+    con_layout = [f"   {p.replace(' ', '      ')}\n\n   " for p in base]
+    lectores = {
+        "_con_fitz": base,
+        "_con_pypdf": [p + "\n" for p in base],
+        "_con_pdfplumber": [p.strip() for p in base],
+        "_con_pdftotext": con_layout,
+    }
+    monkeypatch.setattr(pdf_mod, "contar_imagenes", lambda _r, n: (0, 1)[:n])
+    resultados = []
+    for nombre in lectores:
+        for otro in lectores:
+            monkeypatch.setattr(pdf_mod, otro, lambda _r: None)
+        monkeypatch.setattr(pdf_mod, nombre, lambda _r, n=nombre: lectores[n])
+        res = pdf_mod.extraer_pdf(ruta)
+        d = res.decision()
+        resultados.append((d.necesita, d.motivo, d.paginas_imagen_poco_texto))
+    assert len(set(resultados)) == 1, resultados
+    assert resultados[0][0] and resultados[0][2] == (2,)
+    assert "menos de 200" in resultados[0][1]
+
+
+def test_u10_3_pdf_real_imagen_con_poco_texto_pendiente(tmp_path: Path):
+    pymupdf = pytest.importorskip("pymupdf")
+    from analisis_profesor.ingesta import ingestar
+
+    ruta_pdf = tmp_path / "tarea_img.pdf"
+    doc = pymupdf.open()
+    p1 = doc.new_page()
+    relleno = "\n".join(f"Línea {k}: texto de relleno largo para la página." for k in range(10))
+    p1.insert_text((72, 72), relleno)
+    p2 = doc.new_page()
+    p2.insert_text((72, 72), "F = ")
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 20), False)
+    pix.set_rect(pix.irect, (10, 20, 30))
+    p2.insert_image(pymupdf.Rect(100, 60, 200, 110), pixmap=pix)
+    doc.save(ruta_pdf)
+    doc.close()
+
+    ruta_zip = tmp_path / "c.zip"
+    with zipfile.ZipFile(ruta_zip, "w") as zf:
+        zf.write(ruta_pdf, "tarea_img.pdf")
+    docs = ingestar(ruta_zip, "imgs", raiz_trabajo=tmp_path / "trabajo")
+    # Página 1: ~500 caracteres sin imagen; página 2: imagen y 3 caracteres de texto.
+    d = docs[0]
+    assert d.necesita_transcripcion and "imagen" in d.notas
+    pend = (tmp_path / "trabajo" / "imgs" / "pendientes_transcripcion.txt").read_text()
+    assert pend.startswith("tarea_img.pdf  # ") and "2" in pend
+
+
+def test_u10_3_lectores_reales_coinciden(tmp_path: Path):
+    """PyMuPDF y pdftotext (si están) dan el mismo veredicto sobre el mismo PDF."""
+    pymupdf = pytest.importorskip("pymupdf")
+    import shutil
+
+    if not shutil.which("pdftotext"):
+        pytest.skip("pdftotext no instalado")
+    import analisis_profesor.pdf as pdf_mod
+
+    ruta = tmp_path / "doc.pdf"
+    doc = pymupdf.open()
+    for k in range(3):
+        pag = doc.new_page()
+        lineas = [f"P{k} línea {j}: texto de relleno largo y suficiente." for j in range(8)]
+        pag.insert_text((72, 72), "\n".join(lineas))
+    doc.save(ruta)
+    doc.close()
+
+    fitz_pag = pdf_mod._con_fitz(ruta)
+    popp_pag = pdf_mod._con_pdftotext(ruta)
+    assert fitz_pag is not None and popp_pag is not None and len(fitz_pag) == len(popp_pag) == 3
+    d1 = pdf_mod.criterio_transcripcion(fitz_pag, (0, 0, 0))
+    d2 = pdf_mod.criterio_transcripcion(popp_pag, (0, 0, 0))
+    assert d1 == d2

@@ -21,7 +21,6 @@ EXTENSIONES_IMAGEN = frozenset(
 EXTENSIONES_TEXTO = frozenset({".txt", ".md"})
 EXTENSIONES_MATERIAL = EXTENSIONES_IMAGEN | EXTENSIONES_TEXTO | EXTENSIONES_OFIMATICA | {".pdf"}
 NOMBRES_IGNORADOS = frozenset({".DS_Store", "Thumbs.db", "desktop.ini", ".gitkeep"})
-MIN_CHARS_POR_PAGINA = 200
 
 MESES_ES = {
     "enero": 1,
@@ -382,6 +381,7 @@ def ingestar(
     docs: list[Documento] = []
     usados_id: set[str] = set()
     vistos_hash: dict[str, str] = {}
+    motivos_pendiente: dict[str, str] = {}
 
     for rel in relativos:
         abs_ruta = crudo_dir / rel
@@ -413,12 +413,17 @@ def ingestar(
         es_ofimatica = ext in EXTENSIONES_OFIMATICA
         es_imagen = ext in EXTENSIONES_IMAGEN
         nota_error = ""
+        motivo_pdf = ""
+        pdf_sospechoso = False
 
         if es_pdf:
             res_pdf = extraer_pdf(abs_ruta)
             metodo = res_pdf.metodo
             texto = res_pdf.texto
-            poco_texto = res_pdf.chars_por_pagina < MIN_CHARS_POR_PAGINA
+            decision = res_pdf.decision()
+            poco_texto = decision.texto_insuficiente
+            motivo_pdf = decision.motivo if decision.necesita else ""
+            pdf_sospechoso = decision.necesita and not poco_texto
         elif es_texto:
             texto = abs_ruta.read_text(encoding="utf-8", errors="replace")
             metodo = "texto"
@@ -444,7 +449,12 @@ def ingestar(
         tipo = adivinar_tipo(rel.name, carpeta, texto)
         fecha = adivinar_fecha(rel.name, carpeta, texto)
         parcial = adivinar_parcial(rel.name, carpeta, texto, tipo)
-        necesita = es_imagen or ((es_pdf or es_ofimatica) and poco_texto) or (tipo == "examen")
+        necesita = (
+            es_imagen
+            or ((es_pdf or es_ofimatica) and poco_texto)
+            or pdf_sospechoso
+            or (tipo == "examen")
+        )
 
         if (((es_pdf or es_ofimatica) and not poco_texto) or es_texto) and texto.strip():
             etiqueta_parcial = parcial or doc_id
@@ -454,7 +464,10 @@ def ingestar(
                 cabecera + texto.strip() + "\n", encoding="utf-8"
             )
 
-        notas_doc = "; ".join(p for p in (nota_error, nota_dup) if p)
+        if pdf_sospechoso:
+            motivos_pendiente[rel_posix] = motivo_pdf
+        partes_notas = (nota_error, motivo_pdf if pdf_sospechoso else "", nota_dup)
+        notas_doc = "; ".join(p for p in partes_notas if p)
         docs.append(
             Documento(
                 id=doc_id,
@@ -470,7 +483,13 @@ def ingestar(
         )
 
     escribir_inventario(base / "01_inventario.csv", docs)
-    pendientes = [d.archivo for d in docs if d.necesita_transcripcion]
+    pendientes = [
+        f"{d.archivo}  # {motivos_pendiente[d.archivo]}"
+        if d.archivo in motivos_pendiente
+        else d.archivo
+        for d in docs
+        if d.necesita_transcripcion
+    ]
     contenido_pend = ("\n".join(pendientes) + "\n") if pendientes else ""
     (base / "pendientes_transcripcion.txt").write_text(contenido_pend, encoding="utf-8")
     return docs
