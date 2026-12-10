@@ -104,6 +104,19 @@ Inciso a.
   importantes (teoremas, definiciones, ejemplos resueltos) con `## Tema` por sección.
 - Transcribe fielmente: no corrijas ni completes lo que no se lee; marca `[ilegible]`.
 
+Al terminar de transcribir, corre el chequeo automático (no sustituye releer, pero atrapa lo
+mecánico):
+
+```
+python ap.py chequear-transcripcion <id>
+```
+
+Revisa cada `02_texto/*.md`: LaTeX balanceado (`$`, llaves, `\left`/`\right`, `\begin`/`\end`),
+que los puntos de las preguntas sumen el total esperado (`puntos_total:` en la cabecera o
+`[formato]` de `materia.toml`), numeración continua de preguntas, ejercicios e incisos, y cuenta
+las marcas `[ilegible]`. Los errores hacen que el comando falle; corrígelos en el `.md` y vuelve
+a correrlo. Los `[ilegible]` salen como aviso: confirma que cada hueco sea real.
+
 ## 3. Segmentación [script]
 
 ```
@@ -130,6 +143,12 @@ Escribe `04_similitud.json` con:
 - para cada pregunta de examen, sus 3 candidatos más parecidos entre tareas, clase y exámenes
   previos;
 - una clasificación sugerida (casi copia, adaptación o nueva).
+
+Si el material está en inglés o tiene mucho LaTeX (`\begin{pmatrix}`, `\frac`, "True or
+false (10 pts)"), corre `python ap.py similitud <id> --limpiar-latex`: antes de comparar quita los
+comandos estructurales de LaTeX y las muletillas de examen, que si no inflan la similitud de
+ítems sin relación. Sin la bandera el cálculo es el de siempre. `sugerir-arquetipos` siempre
+aplica esa limpieza.
 
 **Tú:** la similitud de texto falla con fórmulas. Para cada pregunta de examen decide, leyendo,
 de dónde sale. Anótalo en `fuente` y `nivel` del paso 5. Busca sobre todo:
@@ -229,6 +248,11 @@ python ap.py modelo <id>
 
 Los pesos del material, el molde, la rotación y el formato salen **automáticamente** de
 `05_etiquetas.csv` y `materia.toml`. No los inventes a mano.
+
+**Recencia (opcional).** `[modelo] semivida_semestres = <x>` hace que cada examen del molde pese
+`0.5 ** (antigüedad / x)` (antigüedad en semestres desde `objetivo.fecha`). Sin esa clave todos
+pesan igual. No la actives "porque sí": compara con `python ap.py backtesting <id>` con y sin ella
+(ver `docs/pruebas_chat/recencia_2026-12-10.md`) y reporta ambos resultados.
 
 **Exámenes con más preguntas que arquetipos (`q > |K|`).** Por defecto un arquetipo aparece como
 máximo una vez por examen simulado (`[modelo] max_por_arquetipo = 1`), así que un tamaño `q`
@@ -461,6 +485,9 @@ de `trabajo/`.
   salir".
 - **Si el usuario sube un examen nuevo después** (por ejemplo, el parcial real), agrégalo, corre
   los pasos 3 a 6 de nuevo y compara contra `07_modelo.json` anterior (diario de predicciones).
+  Antes de re-correr el modelo, **guarda una copia** de la predicción en `predicciones/<id>/`:
+  `07_modelo.json` lleva `fecha_prediccion` y `version_protocolo`, y
+  `python ap.py evaluar <id> <examen>` rechaza una predicción fechada después del examen.
 
 ---
 

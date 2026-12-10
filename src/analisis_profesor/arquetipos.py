@@ -24,7 +24,7 @@ from pathlib import Path
 from analisis_profesor.config import leer_config_materia
 from analisis_profesor.esquemas import Item, leer_jsonl
 from analisis_profesor.procedencia import construir_procedencia
-from analisis_profesor.similitud import norm
+from analisis_profesor.similitud import preparar_para_tfidf
 
 _STOPWORDS = frozenset(
     {
@@ -48,7 +48,8 @@ _STOPWORDS = frozenset(
 
 
 def _tokenizar_palabras(texto: str) -> Counter[str]:
-    pals = [w for w in re.findall(r"[a-z0-9]+", norm(texto)) if w not in _STOPWORDS and len(w) > 1]
+    limpio = preparar_para_tfidf(texto)
+    pals = [w for w in re.findall(r"[a-z0-9]+", limpio) if w not in _STOPWORDS and len(w) > 1]
     bigs = [f"{pals[i]} {pals[i + 1]}" for i in range(len(pals) - 1)]
     return Counter(pals + bigs)
 

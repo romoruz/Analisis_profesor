@@ -11,13 +11,14 @@ from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 
 from analisis_profesor.config import leer_config_materia
 from analisis_profesor.esquemas import Etiqueta, Item, Prediccion, leer_jsonl
 from analisis_profesor.estadistica import intervalo_jeffreys
 from analisis_profesor.etiquetas import leer_etiquetas
-from analisis_profesor.procedencia import construir_procedencia
+from analisis_profesor.procedencia import VERSION_PROTOCOLO, construir_procedencia
 
 try:
     import numpy as np
@@ -915,6 +916,45 @@ def sortea(
     return sorteos
 
 
+DIAS_POR_SEMESTRE = 182.625
+
+
+def pesos_recencia(
+    fechas_por_doc: Mapping[str, str],
+    fecha_ref: str,
+    semivida_semestres: float,
+) -> dict[str, float]:
+    """Peso `0.5 ** (antigüedad / semivida)` de cada examen (antigüedad en semestres).
+
+    `fecha_ref` es la fecha del examen objetivo (o, si falta, la del examen más reciente).
+    Un examen sin fecha válida pesa 1 (no se penaliza lo que no se puede fechar) y una fecha
+    posterior a `fecha_ref` cuenta como antigüedad 0. Decaimiento exponencial: tras una
+    semivida el peso baja a la mitad (`docs/METODOLOGIA_ESTADISTICA.md` §5).
+    """
+    ref = _fecha_valida(fecha_ref)
+    if ref is None:
+        fechas = [f for f in (_fecha_valida(v) for v in fechas_por_doc.values()) if f]
+        ref = max(fechas) if fechas else None
+    pesos: dict[str, float] = {}
+    for doc_id, f_txt in fechas_por_doc.items():
+        f_doc = _fecha_valida(f_txt)
+        if ref is None or f_doc is None:
+            pesos[doc_id] = 1.0
+            continue
+        edad = max(0.0, (ref - f_doc).days / DIAS_POR_SEMESTRE)
+        pesos[doc_id] = 0.5 ** (edad / semivida_semestres)
+    return pesos
+
+
+def _fecha_valida(texto: str):
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(texto or "").strip()):
+        return None
+    try:
+        return date.fromisoformat(str(texto).strip())
+    except ValueError:
+        return None
+
+
 def _clasificar_item(
     et: Etiqueta, items_por_id: Mapping[str, Item]
 ) -> tuple[str, str, str, str]:
@@ -1183,6 +1223,15 @@ def construir_cfg_desde_etiquetas(
                 for d_id in ds:
                     pesos_molde_doc[d_id] = peso_p
 
+    semivida = (config.get("modelo") or {}).get("semivida_semestres")
+    peso_rec: dict[str, float] = {}
+    if semivida:
+        peso_rec = pesos_recencia(
+            {d: examenes_meta[d][0] for d in molde_docs if d in examenes_meta},
+            str(objetivo.get("fecha", "")),
+            float(semivida),
+        )
+
     molde: dict[str, float | int] = {}
     ya_visto = objetivo.get("ya_examinado_este_semestre", [])
     rotacion_set: set[str] = {k for k in ya_visto if k in k_set}
@@ -1203,10 +1252,10 @@ def construir_cfg_desde_etiquetas(
         if et.arquetipo not in k_set:
             continue
         if doc_id in molde_docs:
-            if ponderar_final:
+            if ponderar_final or peso_rec:
                 molde[et.arquetipo] = float(molde.get(et.arquetipo, 0.0)) + pesos_molde_doc.get(
                     doc_id, 1.0
-                )
+                ) * peso_rec.get(doc_id, 1.0)
             else:
                 molde[et.arquetipo] = int(molde.get(et.arquetipo, 0)) + 1
         elif examen_en_semestre_actual(
@@ -1357,7 +1406,7 @@ def construir_cfg_desde_etiquetas(
         "arquetipos": {k: (arquetipos_cfg[k][0], arquetipos_cfg[k][1]) for k in arquetipos_cfg},
         "material": {k: round(material[k], 4) for k in arquetipos_cfg if material[k] > 0},
         "molde": {
-            k: (round(molde[k], 4) if ponderar_final else molde[k])
+            k: (round(molde[k], 4) if (ponderar_final or peso_rec) else molde[k])
             for k in arquetipos_cfg
             if molde.get(k, 0) > 0
         },
@@ -1402,6 +1451,10 @@ def construir_cfg_desde_etiquetas(
         "unidades": unidades_out,
         "puntos_molde": puntos_molde,
     }
+    if semivida:
+        # Solo con recencia activa: sin `semivida_semestres` la salida no cambia.
+        resumen_derivacion["semivida_semestres"] = float(semivida)
+        resumen_derivacion["pesos_recencia"] = {d: round(w, 4) for d, w in sorted(peso_rec.items())}
     return cfg_salida, resumen_derivacion
 
 
@@ -1415,8 +1468,13 @@ def calcular_modelo(
     n_rejilla: int = 3_000,
     n_sorteos: int = 5,
     usar_numpy: bool | None = None,
+    fecha_prediccion: str | None = None,
 ) -> dict:
     """Calcula `07_modelo.json` en `trabajo/<materia>/` desde `05_etiquetas.csv` y `materia.toml`.
+
+    `fecha_prediccion` (AAAA-MM-DD, por defecto hoy) y la versión del protocolo quedan en el
+    JSON: son el sello del diario de predicciones (4.4); `ap.py evaluar` rechaza una predicción
+    fechada después del examen.
 
     Fuente: `legacy/estudio_parciales/nucleo/modelo.py` + `04_modelo_parcial3.py` y
     `docs/METODOLOGIA_ESTADISTICA.md` §5, §7 y §8.
@@ -1489,7 +1547,13 @@ def calcular_modelo(
         "n_examenes_molde": n_molde,
         "exploratorio": n_molde < 10,
     }
+    fecha_pred = fecha_prediccion or date.today().isoformat()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha_pred):
+        raise ValueError(f"fecha_prediccion debe ser AAAA-MM-DD (llegó {fecha_pred!r}).")
+    date.fromisoformat(fecha_pred)
     salida = {
+        "fecha_prediccion": fecha_pred,
+        "version_protocolo": VERSION_PROTOCOLO,
         "semilla": sem,
         "semilla_sorteo": sem_s,
         "n_simulaciones": n_simulaciones,

@@ -7,6 +7,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+# Debe coincidir con "Versión del protocolo" de `PROTOCOLO.md` (lo comprueba `test_materias`).
+VERSION_PROTOCOLO = 10
+
 SALIDAS_CON_PROCEDENCIA: tuple[str, ...] = (
     "04_similitud.json",
     "06_dificultad.json",
@@ -153,6 +156,7 @@ def verificar_procedencia_trabajo(
 
 
 __all__ = [
+    "VERSION_PROTOCOLO",
     "SALIDAS_CON_PROCEDENCIA",
     "construir_procedencia",
     "sha256_archivo",

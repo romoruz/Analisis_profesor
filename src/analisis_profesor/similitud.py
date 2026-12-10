@@ -20,6 +20,55 @@ def norm(texto: str) -> str:
     return re.sub(r"\s+", " ", t)
 
 
+# Comandos estructurales de LaTeX que no dicen nada del contenido (`\begin{pmatrix}`, `\frac`...).
+# Solo se quitan con la barra invertida; las letras griegas y operadores (`\theta`, `\sin`) son
+# contenido y se dejan.
+_COMANDOS_LATEX = frozenset(
+    {
+        "begin", "end", "pmatrix", "bmatrix", "vmatrix", "Vmatrix", "matrix", "array", "cases",
+        "aligned", "align", "equation", "frac", "dfrac", "tfrac", "text", "textbf", "textit",
+        "textrm", "mathrm", "mathbf", "mathit", "mathbb", "mathcal", "mathsf", "left", "right",
+        "quad", "qquad", "hline", "label", "tag", "nonumber", "displaystyle", "limits",
+    }
+)
+# Entornos/estilos que solo existen como código LaTeX, también sin barra (texto de OCR).
+_PALABRAS_LATEX_SUELTAS = frozenset(
+    {
+        "pmatrix", "bmatrix", "vmatrix", "dfrac", "tfrac", "mathrm", "mathbf", "mathbb",
+        "mathcal", "textbf", "textit",
+    }
+)
+# Muletillas de examen en inglés: aparecen en todos los ítems y no distinguen temas.
+MULETILLAS_EXAMEN = frozenset({"true", "false", "always", "pts", "multiple", "choice"})
+
+_COMANDOS_LATEX_NORM = frozenset(c.lower() for c in _COMANDOS_LATEX)
+_RE_ENTORNO_LATEX = re.compile(r"\\(?:begin|end)\s*\{[^{}]*\}")
+_RE_COMANDO_LATEX = re.compile(r"\\([A-Za-z]+)\*?")
+_RE_MULETILLAS = re.compile(
+    r"(?<![a-z0-9])(?:" + "|".join(sorted(MULETILLAS_EXAMEN | _PALABRAS_LATEX_SUELTAS)) + r")"
+    r"(?![a-z0-9])"
+)
+
+
+def limpiar_para_tfidf(texto: str) -> str:
+    """Quita comandos estructurales de LaTeX y muletillas de examen antes de vectorizar.
+
+    Recibe texto ya normalizado con `norm`. Solo quita lo que se lista arriba; el resto del
+    texto (puntuación, números, letras griegas) queda tal cual para no mover otras similitudes.
+    """
+    t = _RE_ENTORNO_LATEX.sub(" ", texto)
+    t = _RE_COMANDO_LATEX.sub(
+        lambda m: " " if m.group(1).lower() in _COMANDOS_LATEX_NORM else m.group(0), t
+    )
+    t = _RE_MULETILLAS.sub(" ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def preparar_para_tfidf(texto: str) -> str:
+    """`norm` seguido de `limpiar_para_tfidf`: la entrada de los vectorizadores TF-IDF."""
+    return limpiar_para_tfidf(norm(texto))
+
+
 def _percentil_lineal(valores: Sequence[float], p: float) -> float:
     if not valores:
         return 0.0
@@ -113,8 +162,14 @@ def compara(
     top: int = 3,
     *,
     usar_sklearn: bool | None = None,
+    limpiar_latex: bool = False,
 ) -> dict:
-    """Compara cada `(id, texto)` de `consultas` contra `base` y clasifica reciclaje."""
+    """Compara cada `(id, texto)` de `consultas` contra `base` y clasifica reciclaje.
+
+    Con `limpiar_latex=True` quita antes de vectorizar los comandos estructurales de LaTeX y
+    las muletillas de examen en inglés (`limpiar_para_tfidf`); por defecto el texto se
+    normaliza solo con `norm`, igual que en la regresión contra `legacy/`.
+    """
     if not consultas or not base:
         return {
             "linea_base_media": 0.0,
@@ -125,7 +180,8 @@ def compara(
             "top": {},
         }
     items = [(i, t, "q") for i, t in consultas] + [(i, t, "b") for i, t in base]
-    s = matriz([norm(t) for _, t, _ in items], usar_sklearn=usar_sklearn)
+    prep = preparar_para_tfidf if limpiar_latex else norm
+    s = matriz([prep(t) for _, t, _ in items], usar_sklearn=usar_sklearn)
     ib = [k for k, it in enumerate(items) if it[2] == "b"]
     pares = [s[a][b] for idx, a in enumerate(ib) for b in ib[idx + 1 :]]
     p95 = _percentil_lineal(pares, 95.0) if pares else 0.0
@@ -156,8 +212,13 @@ def calcular_similitud(
     umbral_copia: float = 0.5,
     top: int = 3,
     usar_sklearn: bool | None = None,
+    limpiar_latex: bool = False,
 ) -> dict:
-    """Ejecuta el paso 4 sobre `trabajo/<materia>/03_items.jsonl` -> `04_similitud.json`."""
+    """Ejecuta el paso 4 sobre `trabajo/<materia>/03_items.jsonl` -> `04_similitud.json`.
+
+    `limpiar_latex=True` (ver `compara`) es opcional y se anota en el JSON; sin él la salida
+    es idéntica a la de siempre.
+    """
     base_dir = (raiz_trabajo or Path("trabajo")) / materia
     items = list(leer_jsonl(base_dir / "03_items.jsonl", Item))
     etiquetables = [it for it in items if not it.padre_id]
@@ -166,7 +227,8 @@ def calcular_similitud(
         (it.id, it.texto) for it in etiquetables if it.tipo_doc in ("tarea", "clase", "notas")
     ]
     if len(material) >= 2:
-        s_mat = matriz([norm(t) for _, t in material], usar_sklearn=usar_sklearn)
+        prep = preparar_para_tfidf if limpiar_latex else norm
+        s_mat = matriz([prep(t) for _, t in material], usar_sklearn=usar_sklearn)
         pares_mat = [
             s_mat[a][b] for a in range(len(material)) for b in range(a + 1, len(material))
         ]
@@ -190,7 +252,14 @@ def calcular_similitud(
     for clave in sorted(grupos_ex):
         qs = grupos_ex[clave]
         referencia = material + examenes_previos
-        r = compara(qs, referencia, umbral_copia=umbral_copia, top=top, usar_sklearn=usar_sklearn)
+        r = compara(
+            qs,
+            referencia,
+            umbral_copia=umbral_copia,
+            top=top,
+            usar_sklearn=usar_sklearn,
+            limpiar_latex=limpiar_latex,
+        )
         for qid, entrada in r["top"].items():
             preguntas_examen[qid] = {
                 "mas_parecidos": entrada["mas_parecidos"],
@@ -219,6 +288,7 @@ def calcular_similitud(
                 umbral_copia=umbral_copia,
                 top=top,
                 usar_sklearn=usar_sklearn,
+                limpiar_latex=limpiar_latex,
             )
             tareas_entre_si[doc_id] = r_t["top"]
         tareas_previas.extend(ejercicios)
@@ -230,6 +300,8 @@ def calcular_similitud(
         "tareas_entre_si": tareas_entre_si,
         "procedencia": construir_procedencia(base_dir, ("03_items.jsonl",)),
     }
+    if limpiar_latex:
+        resultado["limpiar_latex"] = True
     (base_dir / "04_similitud.json").write_text(
         json.dumps(resultado, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )

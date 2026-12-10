@@ -2,6 +2,7 @@ import json
 import os
 import re
 import shutil
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -901,3 +902,90 @@ def test_4_1_intervalo_se_ensancha_hasta_p_base_y_lo_declara(monkeypatch: pytest
     for k in res["K"]:
         assert res["p_q05"][k] == 0.0
         assert res["p_q95"][k] == res["p_base"][k]
+
+
+def _etiquetas_dos_examenes(rasgos):
+    from analisis_profesor.esquemas import Etiqueta
+
+    base = {r: b for r, (_w, b, _m) in rasgos.items()}
+    ets = []
+    for k in "ABCDEF":
+        ets.append(Etiqueta(item_id=f"T1:{k}", arquetipo=k, rasgos=dict(base)))
+    # Examen viejo (2022): A, B, C, D. Examen reciente (2026): C, D, E, F.
+    for doc, ks in (("P1_2022-04-10", "ABCD"), ("P1_2026-04-10", "CDEF")):
+        for i, k in enumerate(ks, 1):
+            ets.append(Etiqueta(item_id=f"{doc}:Q{i}", arquetipo=k, rasgos=dict(base)))
+    return ets
+
+
+def test_4_2_recencia_pesa_mas_al_examen_reciente_y_sin_ella_todo_igual():
+    """4.2: `[modelo] semivida_semestres` pondera el molde; sin ella la salida no cambia."""
+    from analisis_profesor.config import RASGOS_POR_DEFECTO
+    from analisis_profesor.modelo import (
+        DIAS_POR_SEMESTRE,
+        construir_cfg_desde_etiquetas,
+        corre,
+    )
+
+    config = {
+        "arquetipos": {k: (f"Tipo {k}", 20) for k in "ABCDEF"},
+        "semestre": "2026-I",
+        "formato": {"preguntas": {"4": 1.0}, "minutos": [60, 100]},
+        "objetivo": {"parcial": "P1", "fecha": "2026-10-10", "molde": []},
+        "modelo": {"semilla": 2026, "beta": 6.0, "suavizado": 0.3, "rho": 0.6},
+    }
+    ets = _etiquetas_dos_examenes(RASGOS_POR_DEFECTO)
+    cfg_sin, der_sin = construir_cfg_desde_etiquetas(config, ets)
+    cfg_none, der_none = construir_cfg_desde_etiquetas(
+        {**config, "modelo": {**config["modelo"], "semivida_semestres": None}}, ets
+    )
+    assert cfg_sin == cfg_none and der_sin == der_none
+    assert "pesos_recencia" not in der_sin
+    assert cfg_sin["molde"] == {"A": 1, "B": 1, "C": 2, "D": 2, "E": 1, "F": 1}
+
+    # Con semivida de 1 semestre: examen de 2022-04 (9 semestres antes de 2026-10) pesa ~0.
+    cfg_rec, der_rec = construir_cfg_desde_etiquetas(
+        {**config, "modelo": {**config["modelo"], "semivida_semestres": 1.0}}, ets
+    )
+    w = der_rec["pesos_recencia"]
+    assert w["P1_2026-04-10"] > w["P1_2022-04-10"]
+    edad_nuevo = (date(2026, 10, 10) - date(2026, 4, 10)).days / DIAS_POR_SEMESTRE
+    assert w["P1_2026-04-10"] == pytest.approx(0.5**edad_nuevo, abs=1e-4)
+    assert cfg_rec["molde"]["E"] > cfg_rec["molde"]["A"]
+    assert cfg_rec["molde"]["C"] == pytest.approx(w["P1_2022-04-10"] + w["P1_2026-04-10"], abs=1e-3)
+
+    # La probabilidad de los tipos del examen reciente sube y la de los viejos baja.
+    res_sin = corre(cfg_sin, R=6000, R_rejilla=0, semilla=5, malla=None)
+    res_rec = corre(cfg_rec, R=6000, R_rejilla=0, semilla=5, malla=None)
+    assert res_rec["p_base"]["E"] > res_sin["p_base"]["E"] + 0.02
+    assert res_rec["p_base"]["A"] < res_sin["p_base"]["A"] - 0.02
+
+
+def test_4_2_pesos_recencia_valor_conocido_y_validacion(tmp_path: Path):
+    from analisis_profesor.config import leer_config_materia
+    from analisis_profesor.modelo import pesos_recencia
+
+    # Una semivida = 2 semestres = 365.25 días: el peso es 0.5; a 4 semestres, 0.25.
+    pesos = pesos_recencia(
+        {"a": "2026-01-01", "b": "2025-01-01", "c": "2024-01-01", "d": "", "e": "2026-06-01"},
+        "2026-01-01",
+        2.0,
+    )
+    assert pesos["a"] == 1.0
+    assert pesos["b"] == pytest.approx(0.5 ** (365 / 182.625 / 2.0), abs=1e-9)
+    assert pesos["c"] == pytest.approx(0.5 ** (731 / 182.625 / 2.0), abs=1e-9)
+    assert pesos["d"] == 1.0  # sin fecha no se penaliza
+    assert pesos["e"] == 1.0  # fecha posterior a la de referencia: antigüedad 0
+    # Sin fecha de referencia válida se usa el examen más reciente.
+    assert pesos_recencia({"a": "2026-01-01", "b": "2025-07-02"}, "", 1.0)["a"] == 1.0
+
+    carpeta = tmp_path / "m"
+    carpeta.mkdir()
+    base_toml = 'id = "m"\nnombre = "M"\nprofesor = "P"\nsemestre = "2026-I"\n[modelo]\n'
+    (carpeta / "materia.toml").write_text(base_toml + "semivida_semestres = 3\n", encoding="utf-8")
+    assert leer_config_materia(carpeta)["modelo"]["semivida_semestres"] == 3.0
+    (carpeta / "materia.toml").write_text(base_toml + "semilla = 1\n", encoding="utf-8")
+    assert "semivida_semestres" not in leer_config_materia(carpeta)["modelo"]
+    (carpeta / "materia.toml").write_text(base_toml + "semivida_semestres = 0\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="semivida_semestres"):
+        leer_config_materia(carpeta)

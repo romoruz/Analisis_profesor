@@ -148,3 +148,119 @@ def test_evaluar_estmat_prediccion_congelada_multicorrida(tmp_path: Path):
     }
     assert res["afirmaciones"]["cumplidas"] >= 3
     assert res["comparacion_baselines"]["mejora_brier_unid_vs_uniforme"] is not None
+
+
+def _preparar_mini_para_evaluar(mini_dir: Path, tmp_path: Path) -> Path:
+    raiz_trab = tmp_path / "trabajo"
+    carp = raiz_trab / "mini"
+    shutil.copytree(mini_dir, carp)
+    texto = (carp / "materia.toml").read_text(encoding="utf-8")
+    texto += '\n[unidades]\nu_ab = ["A", "B"]\nu_cd = ["C", "D"]\nu_ef = ["E", "F"]\n'
+    (carp / "materia.toml").write_text(texto, encoding="utf-8")
+    return raiz_trab
+
+
+def test_4_4_modelo_guarda_fecha_prediccion_y_version_y_evaluar_la_usa(
+    mini_dir: Path, tmp_path: Path
+):
+    """4.4: `07_modelo.json` trae `fecha_prediccion` y versión; `evaluar` las respeta."""
+    from analisis_profesor.evaluar import evaluar_prediccion
+    from analisis_profesor.modelo import calcular_modelo
+    from analisis_profesor.procedencia import VERSION_PROTOCOLO
+
+    raiz = _preparar_mini_para_evaluar(mini_dir, tmp_path)
+    mod = calcular_modelo(
+        "mini",
+        raiz_trabajo=raiz,
+        semilla=2026,
+        n_simulaciones=500,
+        n_rejilla=40,
+        n_sorteos=2,
+        fecha_prediccion="2026-04-14",
+    )
+    en_disco = json.loads((raiz / "mini" / "07_modelo.json").read_text(encoding="utf-8"))
+    assert en_disco["fecha_prediccion"] == mod["fecha_prediccion"] == "2026-04-14"
+    assert en_disco["version_protocolo"] == VERSION_PROTOCOLO
+    assert f"Versión del protocolo: {VERSION_PROTOCOLO}" in (RAIZ / "PROTOCOLO.md").read_text(
+        encoding="utf-8"
+    )
+
+    # Predicción del 14-abr contra el examen del 15-abr: se evalúa y deja ambas fechas.
+    res = evaluar_prediccion(
+        "mini",
+        "P1_2026-04-15",
+        raiz_trabajo=raiz,
+        ruta_prediccion=raiz / "mini" / "07_modelo.json",
+    )
+    assert res["fecha_prediccion"] == "2026-04-14"
+    assert res["fecha_examen"] == "2026-04-15"
+    assert not any("fecha" in a for a in res["avisos"])
+
+    # Misma fecha que el examen: se acepta (solo se rechaza lo posterior).
+    mod_mismo_dia = dict(en_disco, fecha_prediccion="2026-04-15")
+    ruta = tmp_path / "mismo_dia.json"
+    ruta.write_text(json.dumps(mod_mismo_dia), encoding="utf-8")
+    assert evaluar_prediccion(
+        "mini", "P1_2026-04-15", raiz_trabajo=raiz, ruta_prediccion=ruta
+    )["fecha_prediccion"] == "2026-04-15"
+
+
+def test_4_4_evaluar_rechaza_prediccion_posterior_al_examen(
+    mini_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+):
+    from analisis_profesor.evaluar import evaluar_prediccion
+    from analisis_profesor.modelo import calcular_modelo
+
+    raiz = _preparar_mini_para_evaluar(mini_dir, tmp_path)
+    calcular_modelo(
+        "mini",
+        raiz_trabajo=raiz,
+        semilla=2026,
+        n_simulaciones=500,
+        n_rejilla=40,
+        n_sorteos=2,
+        fecha_prediccion="2026-04-16",
+    )
+    ruta = raiz / "mini" / "07_modelo.json"
+    with pytest.raises(ValueError, match="después del examen"):
+        evaluar_prediccion("mini", "P1_2026-04-15", raiz_trabajo=raiz, ruta_prediccion=ruta)
+    assert not list((raiz / "mini").glob("14_evaluacion_*.json"))
+
+    # También por CLI: error y código 1, sin escribir evaluación.
+    monkeypatch.chdir(tmp_path)
+    assert main(["evaluar", "mini", "P1_2026-04-15", "--prediccion", str(ruta)]) == 1
+    assert "después del examen" in capsys.readouterr().err
+
+    # Sin fecha en la predicción: se evalúa pero con aviso (predicciones antiguas).
+    pred = json.loads(ruta.read_text(encoding="utf-8"))
+    pred.pop("fecha_prediccion")
+    ruta_sin = tmp_path / "sin_fecha.json"
+    ruta_sin.write_text(json.dumps(pred), encoding="utf-8")
+    res = evaluar_prediccion("mini", "P1_2026-04-15", raiz_trabajo=raiz, ruta_prediccion=ruta_sin)
+    assert res["fecha_prediccion"] is None
+    assert any("fecha_prediccion" in a for a in res["avisos"])
+
+    # Fecha mal formada
+    pred["fecha_prediccion"] = "ayer"
+    ruta_mala = tmp_path / "mala.json"
+    ruta_mala.write_text(json.dumps(pred), encoding="utf-8")
+    with pytest.raises(ValueError, match="AAAA-MM-DD"):
+        evaluar_prediccion("mini", "P1_2026-04-15", raiz_trabajo=raiz, ruta_prediccion=ruta_mala)
+
+
+def test_4_4_modelo_con_fecha_por_cli_y_fecha_invalida(
+    mini_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from analisis_profesor.modelo import calcular_modelo
+
+    raiz = _preparar_mini_para_evaluar(mini_dir, tmp_path)
+    monkeypatch.chdir(tmp_path)
+    assert main(
+        ["modelo", "mini", "--simulaciones", "300", "--rejilla", "30", "--sorteos", "2",
+         "--fecha", "2026-05-01"]
+    ) == 0
+    en_disco = json.loads((raiz / "mini" / "07_modelo.json").read_text(encoding="utf-8"))
+    assert en_disco["fecha_prediccion"] == "2026-05-01"
+    for mala in ("01/05/2026", "2026-13-40"):
+        with pytest.raises(ValueError, match="fecha_prediccion|month|day"):
+            calcular_modelo("mini", raiz_trabajo=raiz, n_simulaciones=300, fecha_prediccion=mala)

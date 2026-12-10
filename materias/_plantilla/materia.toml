@@ -53,4 +53,5 @@ semilla = 2026
 beta = 6
 suavizado = 0.3
 rho = 0.6
+# semivida_semestres = 4      # recencia: el molde pesa 0.5 ** (antigüedad / x); sin ella, igual
 # max_por_arquetipo = 1      # sube si el examen tiene más preguntas que arquetipos (q > |K|)

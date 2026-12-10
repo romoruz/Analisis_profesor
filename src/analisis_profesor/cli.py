@@ -56,8 +56,29 @@ def main(argv: list[str] | None = None) -> int:
     s_ingesta.add_argument("--materia", "-m", default="", help="id corto para trabajo/<id>/")
     s_items = sub.add_parser("items", help="02_texto/*.md -> 03_items.jsonl")
     s_items.add_argument("materia", help="id de la materia en trabajo/<id>/")
+    s_chq = sub.add_parser(
+        "chequear-transcripcion",
+        help="02_texto/*.md: LaTeX balanceado, puntos, numeración continua y [ilegible]",
+    )
+    s_chq.add_argument("materia", help="id de la materia en trabajo/<id>/")
     s_sim = sub.add_parser("similitud", help="03_items.jsonl -> 04_similitud.json")
     s_sim.add_argument("materia", help="id de la materia en trabajo/<id>/")
+    s_sim.add_argument(
+        "--limpiar-latex",
+        action="store_true",
+        help="quita LaTeX estructural y muletillas de examen en inglés antes de comparar",
+    )
+    s_sim.add_argument(
+        "--fusion",
+        action="store_true",
+        help="además funde TF-IDF, MinHash y fórmulas con control BH -> 04_similitud_fusion.json",
+    )
+    s_sim.add_argument("--alfa", type=float, default=0.05, help="FDR de --fusion (defecto 0.05)")
+    s_sim.add_argument(
+        "--formulas",
+        action="store_true",
+        help="además compara las fórmulas LaTeX por estructura -> 04_similitud_formulas.json",
+    )
     s_arq = sub.add_parser(
         "sugerir-arquetipos",
         help="03_items.jsonl -> 05_arquetipos_sugeridos.json (unidades del temario, TF-IDF + Ward)",
@@ -87,6 +108,11 @@ def main(argv: list[str] | None = None) -> int:
     s_mod.add_argument("--simulaciones", type=int, default=20_000, help="réplicas base (R)")
     s_mod.add_argument("--rejilla", type=int, default=3_000, help="réplicas por punto de malla")
     s_mod.add_argument("--sorteos", type=int, default=5, help="número de simulacros sorteados")
+    s_mod.add_argument(
+        "--fecha",
+        default=None,
+        help="fecha de la predicción AAAA-MM-DD para el diario (por defecto hoy)",
+    )
     s_ver = sub.add_parser("verificar", help="ejecuta los bloques `verificacion` de 08_banco.md")
     s_ver.add_argument("materia", help="id de la materia en trabajo/<id>/")
     s_ver.add_argument("--timeout", type=float, default=15.0, help="límite por ejercicio (s)")
@@ -223,6 +249,22 @@ def main(argv: list[str] | None = None) -> int:
             f"Total: {len(etiquetables)} ítems etiquetables en trabajo/{a.materia}/03_items.jsonl"
         )
         return 0
+    if a.cmd == "chequear-transcripcion":
+        from analisis_profesor.transcripcion import chequear_transcripcion
+
+        try:
+            res = chequear_transcripcion(a.materia)
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        for h in res["hallazgos"]:
+            marca = "ERROR" if h["severidad"] == "error" else "aviso"
+            print(f"  [{marca}] {h['documento']} ({h['codigo']}) {h['ubicacion']}: {h['detalle']}")
+        print(
+            f"Chequeo de {res['documentos']} documentos en trabajo/{a.materia}/02_texto/: "
+            f"{res['errores']} errores, {res['avisos']} avisos."
+        )
+        return 1 if res["errores"] else 0
     if a.cmd == "similitud":
         ruta_items = Path("trabajo") / a.materia / "03_items.jsonl"
         if not ruta_items.is_file():
@@ -230,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         from analisis_profesor.similitud import calcular_similitud
 
-        res = calcular_similitud(a.materia)
+        res = calcular_similitud(a.materia, limpiar_latex=a.limpiar_latex)
         lb = res["linea_base"]
         print(
             f"Línea base material (n_pares={lb['n_pares']}): "
@@ -239,6 +281,34 @@ def main(argv: list[str] | None = None) -> int:
         for qid, entrada in res["preguntas_examen"].items():
             cand, sim = entrada["mas_parecidos"][0] if entrada["mas_parecidos"] else ("-", 0.0)
             print(f"  {qid} -> {cand} ({sim:.3f}) [{entrada['clasificacion']}]")
+        if a.formulas:
+            from analisis_profesor.formulas import calcular_similitud_formulas
+
+            rf = calcular_similitud_formulas(a.materia)
+            lbf = rf["linea_base_material"]
+            print(
+                f"Similitud de fórmulas [{rf['metodo']}] (n_pares material={lbf['n_pares']}, "
+                f"p95={lbf['p95']:.3f}) en trabajo/{a.materia}/04_similitud_formulas.json"
+            )
+            if "aviso" in rf:
+                print(f"  Aviso: {rf['aviso']}")
+            for qid, ent in rf["preguntas_examen"].items():
+                if ent["mas_parecidos"]:
+                    m = ent["mas_parecidos"][0]
+                    print(f"  {qid} -> {m['id']} ({m['similitud']:.3f}) [{m['metodo']}]")
+        if a.fusion:
+            from analisis_profesor.fusion_similitud import calcular_fusion
+
+            rz = calcular_fusion(a.materia, alfa=a.alfa)
+            print(
+                f"Fusión TF-IDF + MinHash + fórmulas ({rz['n_hipotesis']} comparaciones, "
+                f"FDR={rz['alfa_fdr']}, nula={rz['n_nula']}): "
+                f"{rz['n_significativos']} significativas en "
+                f"trabajo/{a.materia}/04_similitud_fusion.json"
+            )
+            for qid, ent in rz["preguntas_examen"].items():
+                for m in ent["significativos"]:
+                    print(f"  {qid} ~ {m['id']} (q_BH={m['q_bh']:.4f})")
         return 0
     if a.cmd == "sugerir-arquetipos":
         ruta_items = Path("trabajo") / a.materia / "03_items.jsonl"
@@ -339,6 +409,7 @@ def main(argv: list[str] | None = None) -> int:
             n_simulaciones=a.simulaciones,
             n_rejilla=a.rejilla,
             n_sorteos=a.sorteos,
+            fecha_prediccion=a.fecha,
         )
         print(
             f"Modelo calculado en trabajo/{a.materia}/07_modelo.json "
