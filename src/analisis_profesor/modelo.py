@@ -11,13 +11,14 @@ from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 
 from analisis_profesor.config import leer_config_materia
 from analisis_profesor.esquemas import Etiqueta, Item, Prediccion, leer_jsonl
 from analisis_profesor.estadistica import intervalo_jeffreys
 from analisis_profesor.etiquetas import leer_etiquetas
-from analisis_profesor.procedencia import construir_procedencia
+from analisis_profesor.procedencia import VERSION_PROTOCOLO, construir_procedencia
 
 try:
     import numpy as np
@@ -1399,8 +1400,13 @@ def calcular_modelo(
     n_rejilla: int = 3_000,
     n_sorteos: int = 5,
     usar_numpy: bool | None = None,
+    fecha_prediccion: str | None = None,
 ) -> dict:
     """Calcula `07_modelo.json` en `trabajo/<materia>/` desde `05_etiquetas.csv` y `materia.toml`.
+
+    `fecha_prediccion` (AAAA-MM-DD, por defecto hoy) y la versión del protocolo quedan en el
+    JSON: son el sello del diario de predicciones (4.4); `ap.py evaluar` rechaza una predicción
+    fechada después del examen.
 
     Fuente: `legacy/estudio_parciales/nucleo/modelo.py` + `04_modelo_parcial3.py` y
     `docs/METODOLOGIA_ESTADISTICA.md` §5, §7 y §8.
@@ -1473,7 +1479,13 @@ def calcular_modelo(
         "n_examenes_molde": n_molde,
         "exploratorio": n_molde < 10,
     }
+    fecha_pred = fecha_prediccion or date.today().isoformat()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha_pred):
+        raise ValueError(f"fecha_prediccion debe ser AAAA-MM-DD (llegó {fecha_pred!r}).")
+    date.fromisoformat(fecha_pred)
     salida = {
+        "fecha_prediccion": fecha_pred,
+        "version_protocolo": VERSION_PROTOCOLO,
         "semilla": sem,
         "semilla_sorteo": sem_s,
         "n_simulaciones": n_simulaciones,

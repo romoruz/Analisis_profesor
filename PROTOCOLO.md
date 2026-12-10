@@ -459,6 +459,9 @@ de `trabajo/`.
   salir".
 - **Si el usuario sube un examen nuevo después** (por ejemplo, el parcial real), agrégalo, corre
   los pasos 3 a 6 de nuevo y compara contra `07_modelo.json` anterior (diario de predicciones).
+  Antes de re-correr el modelo, **guarda una copia** de la predicción en `predicciones/<id>/`:
+  `07_modelo.json` lleva `fecha_prediccion` y `version_protocolo`, y
+  `python ap.py evaluar <id> <examen>` rechaza una predicción fechada después del examen.
 
 ---
 
