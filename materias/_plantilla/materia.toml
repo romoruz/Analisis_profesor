@@ -53,3 +53,4 @@ semilla = 2026
 beta = 6
 suavizado = 0.3
 rho = 0.6
+# max_por_arquetipo = 1      # sube si el examen tiene más preguntas que arquetipos (q > |K|)

@@ -16,7 +16,7 @@ from analisis_profesor.etiquetas import leer_etiquetas
 from analisis_profesor.modelo import calcular_esperadas_por_unidad
 from analisis_profesor.plan import calcular_plan
 
-VERSION_PROTOCOLO = 9
+VERSION_PROTOCOLO = 10
 
 
 def _fmt_num(val: float) -> str:
@@ -449,18 +449,15 @@ def generar_ficha_tecnica(
             f"resto ({_formatear_lista_ids(pk['resto'])})"
         )
 
-    lineas.extend(
-        [
-            "",
-            "## 7. Tu desempeño (si hay calificaciones)",
-        ]
-    )
     desemp = dif.get("desempeno_por_arquetipo")
     if desemp is None:
         desemp = (dif.get("contra_calificaciones") or {}).get("por_arquetipo") or []
+    # U.10.5: sin calificaciones reales no se imprime la sección 7.
     if desemp:
         lineas.extend(
             [
+                "",
+                "## 7. Tu desempeño (si hay calificaciones)",
                 "| Tipo | Puntos perdidos | De | % perdido |",
                 "|---|---|---|---|",
             ]
@@ -470,8 +467,6 @@ def generar_ficha_tecnica(
                 f"| {d_row['arquetipo']} | {_fmt_num(d_row['puntos_perdidos'])} | "
                 f"{_fmt_num(d_row['de'])} | {_fmt_num(d_row['pct_perdido'])} |"
             )
-    else:
-        lineas.append("No hay calificaciones registradas.")
 
     destino = base / "entregables" / "FICHA_TECNICA.md"
     destino.parent.mkdir(parents=True, exist_ok=True)
