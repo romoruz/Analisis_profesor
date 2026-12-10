@@ -443,3 +443,46 @@ def test_u10_1_sin_parcial_inventado_por_tokens_internos():
     assert adivinar_parcial(nombre, texto=texto, tipo=tipo) == ""
     # En un examen, una P suelta en el texto sigue contando.
     assert adivinar_parcial("doc.pdf", texto="P2 2026", tipo="examen") == "P2"
+
+
+# --- U.10.2: fechas en inglés ---
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        # Las 5 fechas de la bitácora (§4.2)
+        ("October 10th, 2007", "2007-10-10"),
+        ("March 1, 2010", "2010-03-01"),
+        ("April 7, 2010", "2010-04-07"),
+        ("May 18, 2010", "2010-05-18"),
+        ("Monday, December 15, 2008", "2008-12-15"),
+        # Variantes
+        ("Dec. 15, 2008", "2008-12-15"),
+        ("Sept 5, 2009", "2009-09-05"),
+        ("15 December 2008", "2008-12-15"),
+        ("1st of March, 2010", "2010-03-01"),
+        ("Exam date: DECEMBER 15 2008", "2008-12-15"),
+    ],
+)
+def test_u10_2_fechas_en_ingles(texto: str, esperado: str):
+    from analisis_profesor.ingesta import adivinar_fecha
+
+    assert adivinar_fecha("doc.pdf", texto=texto) == esperado
+
+
+def test_u10_2_fechas_en_ingles_no_inventan():
+    from analisis_profesor.ingesta import adivinar_fecha
+
+    assert adivinar_fecha("doc.pdf", texto="may 2010 is a month") == ""
+    assert adivinar_fecha("doc.pdf", texto="February 30, 2010") == ""
+    assert adivinar_fecha("doc.pdf", texto="Problem 3 of 20 in 2010") == ""
+
+
+def test_u10_2_fechas_en_espanol_no_cambian():
+    from analisis_profesor.ingesta import adivinar_fecha
+
+    assert adivinar_fecha("doc.pdf", texto="Examen del 19 de octubre de 2026") == "2026-10-19"
+    assert adivinar_fecha("doc.pdf", texto="1 de marzo del 2010") == "2010-03-01"
+    assert adivinar_fecha("P1_2026-03-04.jpg") == "2026-03-04"
+    assert adivinar_fecha("doc.pdf", texto="05/03/2010") == "2010-03-05"
