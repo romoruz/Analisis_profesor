@@ -312,3 +312,63 @@ def test_acepta_u3_unidades_estmat_ronda3_real(tmp_path: Path):
     assert ev_uni["n_evaluados"] == 144
     assert len(ev_uni["arquetipos_recuperados"]) >= 4
     assert ev_uni["pureza_ponderada"] >= 0.6
+
+
+# --- U.10.4: sin comandos LaTeX ni muletillas de examen en los términos característicos ---
+
+_COMANDOS_PROHIBIDOS = {"begin", "end", "pmatrix", "frac", "text"}
+_MULETILLAS_PROHIBIDAS = {"true", "false", "always", "pts", "multiple", "choice"}
+
+
+def _items_ingles_con_latex() -> list:
+    from analisis_profesor.esquemas import Item
+
+    matr = r"A = \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}"
+    algebra = [
+        rf"True or false (10 pts): the matrix {matr} is always invertible, with eigenvalues "
+        rf"\frac{{1}}{{2}} and \text{{multiple choice}} {k}. Find the determinant and the "
+        "eigenvalues of the matrix."
+        for k in range(6)
+    ]
+    fisica = [
+        rf"True or false (10 pts): the force \vec{{F}} = -\frac{{k}}{{r^2}}\hat{{r}} always "
+        rf"\text{{conserves}} energy {k}. Compute the orbit, the angular momentum and the "
+        "potential energy of the planet."
+        for k in range(6)
+    ]
+    textos = algebra + fisica
+    return [
+        Item(f"P1_2010-03-01:Q{i}", "P1_2010-03-01", "examen", str(i), t)
+        for i, t in enumerate(textos, 1)
+    ]
+
+
+def test_u10_4_terminos_sin_latex_ni_muletillas(tmp_path: Path):
+    from analisis_profesor.arquetipos import sugerir_arquetipos
+    from analisis_profesor.esquemas import escribir_jsonl
+
+    base = tmp_path / "trabajo" / "ingles"
+    base.mkdir(parents=True)
+    escribir_jsonl(base / "03_items.jsonl", _items_ingles_con_latex())
+    res = sugerir_arquetipos("ingles", k=2, semilla=2026, raiz_trabajo=tmp_path / "trabajo")
+
+    terminos = [t for g in res["grupos"] for t in g["terminos"]]
+    assert terminos
+    palabras = {w for t in terminos for w in t.split()}
+    assert not palabras & _COMANDOS_PROHIBIDOS, palabras
+    assert not palabras & _MULETILLAS_PROHIBIDAS, palabras
+    # El contenido temático sí aparece y separa los dos temas.
+    assert any(w in palabras for w in ("determinant", "eigenvalues"))
+    assert any(w in palabras for w in ("orbit", "angular", "planet"))
+    assert sorted(g["n"] for g in res["grupos"]) == [6, 6]
+
+
+def test_u10_4_sin_la_limpieza_los_terminos_si_estaban_contaminados():
+    """Contraprueba: el TF-IDF crudo (sin limpiar) sí sacaba estos tokens."""
+    import re
+
+    from analisis_profesor.similitud import norm
+
+    crudo = " ".join(norm(it.texto) for it in _items_ingles_con_latex())
+    palabras = set(re.findall(r"[a-z0-9]+", crudo))
+    assert {"begin", "pmatrix", "frac", "text", "true", "pts"} <= palabras

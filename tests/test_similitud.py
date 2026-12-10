@@ -219,3 +219,48 @@ def test_hallazgos_items_nuevos_sd2(sd2_dir: Path, tmp_path: Path):
     q3_may = res["preguntas_examen"]["P2_2026-05-04:Q3"]
     assert q3_may["mas_parecidos"][0][0] == "P2_2020-04-29:Q2"
     assert q3_may["mas_parecidos"][0][1] > q3_may["linea_base_p95"]
+
+
+# --- U.10.4: limpieza de LaTeX estructural y muletillas antes de vectorizar ---
+
+
+def test_u10_4_limpiar_para_tfidf_quita_comandos_y_muletillas():
+    from analisis_profesor.similitud import limpiar_para_tfidf, norm
+
+    t = norm(
+        r"True or FALSE (10 pts): \begin{pmatrix} 1 & 2 \end{pmatrix} always \frac12 \text{si}"
+    )
+    limpio = limpiar_para_tfidf(t)
+    for fuera in ("begin", "end", "pmatrix", "frac", "text", "true", "false", "pts", "always"):
+        assert fuera not in limpio.replace("\\", " ").split(), (fuera, limpio)
+    # Contenido y símbolos que no son estructura se conservan.
+    assert "1 & 2" in limpio and "12" in limpio and "si" in limpio and "or" in limpio
+
+
+def test_u10_4_no_toca_texto_sin_latex_ni_muletillas():
+    from analisis_profesor.similitud import limpiar_para_tfidf, norm
+
+    for t in (
+        "Sea A una matriz de 3x3; calcule det(A) = x^2 + 1.",
+        "Resuelva la ecuacion diferencial y'' + 3y' + 2y = 0 (2.5 puntos).",
+        r"Muestre que \theta = \sin(x) + 2.",
+    ):
+        assert limpiar_para_tfidf(norm(t)) == norm(t)
+
+
+def test_u10_4_similitud_ignora_estructura_latex(monkeypatch: pytest.MonkeyPatch):
+    """Quitar el boilerplate LaTeX/inglés acerca dos enunciados que solo difieren en eso."""
+    import analisis_profesor.similitud as sim_mod
+    from analisis_profesor.similitud import compara
+
+    a = ("a", r"Find the eigenvalues of \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}.")
+    b = ("b", r"True or false (5 pts): find the eigenvalues of 1 & 2 \\ 3 & 4.")
+    ruido = [
+        (f"n{i}", f"Compute the orbit of planet {i} using angular momentum and energy.")
+        for i in range(4)
+    ]
+    limpio = compara([a], [b, *ruido], usar_sklearn=False)["top"]["a"]["mas_parecidos"][0]
+    monkeypatch.setattr(sim_mod, "preparar_para_tfidf", sim_mod.norm)
+    crudo = compara([a], [b, *ruido], usar_sklearn=False)["top"]["a"]["mas_parecidos"][0]
+    assert limpio[0] == crudo[0] == "b"
+    assert limpio[1] > crudo[1]
