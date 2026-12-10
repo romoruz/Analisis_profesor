@@ -1477,6 +1477,48 @@ def construir_cfg_desde_etiquetas(
     return cfg_salida, resumen_derivacion
 
 
+def _robustez_etiquetado_modelo(
+    cfg_materia: Mapping,
+    etiquetas: Sequence[Etiqueta],
+    items: Sequence[Item] | None,
+    similitud: Mapping | None,
+    cfg_modelo: Mapping,
+    p_pasada1: Mapping[str, float],
+    *,
+    n_simulaciones: int,
+    semilla: int,
+    usar_numpy: bool | None,
+) -> dict:
+    """4.6: corre el modelo con la pasada 2 de etiquetas y compara con `p_pasada1`."""
+    from analisis_profesor.robustez_etiquetado import robustez_etiquetado
+
+    def _correr(et_p2: list[Etiqueta]) -> Mapping[str, float]:
+        cfg2, _ = construir_cfg_desde_etiquetas(
+            cfg_materia, et_p2, items=items, similitud=similitud
+        )
+        r2 = corre(
+            cfg2,
+            R=n_simulaciones,
+            R_rejilla=0,
+            semilla=semilla,
+            malla=None,
+            usar_numpy=usar_numpy,
+            incluir_intervalos=False,
+        )
+        return r2["p_base"]
+
+    try:
+        return robustez_etiquetado(
+            etiquetas,
+            p_pasada1,
+            cfg_modelo.get("unidades") or {},
+            n_simulaciones,
+            _correr,
+        )
+    except ValueError as exc:  # p. ej. la pasada 2 no admite ninguna ventana de minutos
+        return {"disponible": False, "motivo": f"El modelo con la pasada 2 no corrió: {exc}"}
+
+
 def calcular_modelo(
     materia: str,
     raiz_trabajo: Path | None = None,
@@ -1570,6 +1612,18 @@ def calcular_modelo(
         semilla=sem + 104_729,
     )
 
+    robustez = _robustez_etiquetado_modelo(
+        cfg_materia,
+        etiquetas,
+        items,
+        similitud,
+        cfg_modelo,
+        res["p_base"],
+        n_simulaciones=n_simulaciones,
+        semilla=sem,
+        usar_numpy=usar_numpy,
+    )
+
     n_molde = int(derivacion["n_examenes_molde"])
     res["demostracion_inferencia"] = {
         **res["demostracion_inferencia"],
@@ -1592,6 +1646,7 @@ def calcular_modelo(
         **res,
         "predicciones": predicciones,
         "chequeo_predictivo": chequeo,
+        "robustez_etiquetado": robustez,
         "parametros_derivados": derivacion,
         "sorteos_independientes": sorteos_indep,
         "sorteos": sorteos_bal,
