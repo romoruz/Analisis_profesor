@@ -375,3 +375,71 @@ def test_ingesta_sd2_real(ruta_zip_sd2: Path, tmp_path: Path):
                 Path(arch).suffix.lower() in EXTENSIONES_IMAGEN
                 or por_archivo[arch].tipo == "examen"
             )
+
+
+# --- U.10.1: ingesta en inglés (nombres de la bitácora de generalidad, §4.1) ---
+
+_PAUTAS_BITACORA = [
+    "MIT14_01SCF11_exam01_sol.pdf",
+    "exam02_soln.pdf",
+    "final_soln.pdf",
+    "2006_final_sol.pdf",
+    "2006_quiz1_sol.pdf",
+    "2006_quiz2_sol.pdf",
+    "final_f05sol.pdf",
+    "final_sol.pdf",
+    "quiz3_pract_sol.pdf",
+    "MIT18_06S10_Final_Answers.pdf",
+    "exam1_s10_sol.pdf",
+    "exam2_s10_soln.pdf",
+    "exam3_s10_soln.pdf",
+]
+
+
+@pytest.mark.parametrize("nombre", [*_PAUTAS_BITACORA, "exam1sol.pdf"])
+def test_u10_1_soluciones_en_ingles_son_pauta(nombre: str):
+    from analisis_profesor.ingesta import adivinar_tipo
+
+    assert adivinar_tipo(nombre) == "pauta"
+
+
+@pytest.mark.parametrize(
+    ("nombre", "tipo", "parcial"),
+    [
+        ("2006_quiz1.pdf", "examen", "P1"),
+        ("exam2_s10.pdf", "examen", "P2"),
+        ("exam3_s10.pdf", "examen", "P3"),
+        ("final_f05.pdf", "examen", "final"),
+        ("exam1sol.pdf", "pauta", "P1"),
+        ("2006_quiz2_sol.pdf", "pauta", "P2"),
+        ("MIT18_06S10_Final_Answers.pdf", "pauta", "final"),
+    ],
+)
+def test_u10_1_quiz_y_exam_numerados_son_parciales(nombre: str, tipo: str, parcial: str):
+    from analisis_profesor.ingesta import adivinar_parcial, adivinar_tipo
+
+    assert adivinar_tipo(nombre) == tipo
+    assert adivinar_parcial(nombre) == parcial
+
+
+def test_u10_1_hoja_de_ecuaciones_no_es_examen():
+    from analisis_profesor.ingesta import adivinar_tipo
+
+    assert adivinar_tipo("e3equations.pdf") != "examen"
+    # Aunque el texto diga "Final Exam", una hoja de ecuaciones no es un examen.
+    assert adivinar_tipo("e3equations.pdf", texto="Final Exam Equation Sheet") == "notas"
+    assert adivinar_tipo("doc.pdf", texto="Final Exam\nEquation sheet\n...") == "notas"
+    # Un examen sobre ecuaciones sigue siendo examen.
+    assert adivinar_tipo("exam1_linear_equations.pdf") == "examen"
+
+
+def test_u10_1_sin_parcial_inventado_por_tokens_internos():
+    from analisis_profesor.ingesta import adivinar_parcial, adivinar_tipo
+
+    nombre = "MIT18_06S10_symmbases.pdf"
+    assert adivinar_parcial(nombre) == ""
+    texto = "Symmetric bases. Let P9 be the projection onto the span."
+    tipo = adivinar_tipo(nombre, texto=texto)
+    assert adivinar_parcial(nombre, texto=texto, tipo=tipo) == ""
+    # En un examen, una P suelta en el texto sigue contando.
+    assert adivinar_parcial("doc.pdf", texto="P2 2026", tipo="examen") == "P2"

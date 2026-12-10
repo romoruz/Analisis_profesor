@@ -42,12 +42,19 @@ _REGLAS_TIPO_NOMBRE: tuple[tuple[str, str, str | None], ...] = (
     (
         "pauta",
         r"(?:^|[^a-z0-9])(pauta(?:s)?|solucion(?:es|ario)?|resuelto(?:s)?"
-        r"|solution(?:s)?|answer[\s_-]?keys?)(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
+        r"|solution(?:s)?|answer[\s_-]?keys?|sol|soln|solns|answers?)(?:[_-]?\d+)?(?:[^a-z0-9]|$)"
+        r"|(?<=\d)(?:sol|soln|solns)(?:[^a-z0-9]|$)",
         None,
     ),
     (
         "temario",
         r"(?:^|[^a-z0-9])(temario|syllabus|programa|calendario)(?:[_-]?\d+)?(?:[^a-z0-9]|$)",
+        None,
+    ),
+    (
+        "notas",
+        r"(?:^|[^a-z0-9])(?:equation|formula|cheat|reference)[\s_-]?sheets?(?:[^a-z0-9]|$)"
+        r"|^(?:(?:e|exam|final|quiz|midterm)[\s_-]*\d*[\s_-]*)?(?:equations?|formulas?)$",
         None,
     ),
     (
@@ -94,6 +101,11 @@ _REGLAS_TIPO_TEXTO: tuple[tuple[str, str], ...] = (
         r"(?:[^a-z0-9]|$)",
     ),
     ("temario", r"(?:^|[^a-z0-9])(temario|bibliografia|syllabus)(?:[^a-z0-9]|$)"),
+    (
+        "notas",
+        r"(?:^|[^a-z0-9])((?:equation|formula|cheat|reference)\s+sheets?"
+        r"|hoja\s+de\s+(?:formulas|ecuaciones))(?:[^a-z0-9]|$)",
+    ),
     (
         "examen",
         r"(?:^|[^a-z0-9])(examen\s+(?:parcial|final)|(?:primer|segundo|tercer)\s+parcial"
@@ -218,12 +230,14 @@ def adivinar_fecha(nombre: str, carpeta: str = "", texto: str = "") -> str:
     )
 
 
-def _parcial_en_texto(texto: str) -> str:
+def _parcial_en_texto(texto: str, permitir_p_suelta: bool = True) -> str:
     norm = _sin_acentos(texto)
-    for patron in (
-        r"(?:^|[^a-z0-9])p0*([1-9])(?:[^a-z0-9]|$)",
-        r"(?:parcial|prueba|midterm)\s*[_-]?\s*0*([1-9])(?:[^a-z0-9]|$)",
-    ):
+    patrones = [
+        r"(?:parcial|prueba|midterm|quiz|exam|examen)\s*[_-]?\s*0*([1-9])(?:[^a-z0-9]|sol|$)",
+    ]
+    if permitir_p_suelta:
+        patrones.insert(0, r"(?:^|[^a-z0-9])p0*([1-9])(?:[^a-z0-9]|$)")
+    for patron in patrones:
         m = re.search(patron, norm)
         if m:
             return f"P{m.group(1)}"
@@ -240,12 +254,19 @@ def _parcial_en_texto(texto: str) -> str:
     return ""
 
 
-def adivinar_parcial(nombre: str, carpeta: str = "", texto: str = "") -> str:
-    """Deduce el parcial (P1, P2, final) por prioridad: nombre, carpeta inmediata, texto."""
+def adivinar_parcial(
+    nombre: str, carpeta: str = "", texto: str = "", tipo: str = ""
+) -> str:
+    """Deduce el parcial (P1, P2, final) por prioridad: nombre, carpeta inmediata, texto.
+
+    Con `tipo` distinto de examen/pauta, un `P<n>` suelto en el texto no cuenta (suele ser un
+    símbolo del contenido, no un parcial); el nombre y la carpeta sí.
+    """
+    p_suelta_texto = tipo in ("", "examen", "pauta")
     return (
         _parcial_en_texto(Path(nombre).stem)
         or _parcial_en_texto(carpeta)
-        or _parcial_en_texto(texto[:1500])
+        or _parcial_en_texto(texto[:1500], permitir_p_suelta=p_suelta_texto)
     )
 
 
@@ -385,7 +406,7 @@ def ingestar(
         carpeta = _carpeta_inmediata(rel, raiz_envoltura)
         tipo = adivinar_tipo(rel.name, carpeta, texto)
         fecha = adivinar_fecha(rel.name, carpeta, texto)
-        parcial = adivinar_parcial(rel.name, carpeta, texto)
+        parcial = adivinar_parcial(rel.name, carpeta, texto, tipo)
         necesita = es_imagen or ((es_pdf or es_ofimatica) and poco_texto) or (tipo == "examen")
 
         if (((es_pdf or es_ofimatica) and not poco_texto) or es_texto) and texto.strip():
