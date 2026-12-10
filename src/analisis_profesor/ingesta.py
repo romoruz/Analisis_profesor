@@ -8,6 +8,7 @@ import unicodedata
 import zipfile
 from collections.abc import Iterable
 from dataclasses import asdict, fields
+from datetime import date
 from pathlib import Path, PurePosixPath
 
 from analisis_profesor.esquemas import Documento
@@ -37,6 +38,24 @@ MESES_ES = {
     "noviembre": 11,
     "diciembre": 12,
 }
+
+MESES_EN = {
+    "january": 1, "jan": 1,
+    "february": 2, "feb": 2,
+    "march": 3, "mar": 3,
+    "april": 4, "apr": 4,
+    "may": 5,
+    "june": 6, "jun": 6,
+    "july": 7, "jul": 7,
+    "august": 8, "aug": 8,
+    "september": 9, "sept": 9, "sep": 9,
+    "october": 10, "oct": 10,
+    "november": 11, "nov": 11,
+    "december": 12, "dec": 12,
+}
+
+_MES_EN = "|".join(sorted(MESES_EN, key=len, reverse=True))
+_ORDINAL = r"(?:st|nd|rd|th)?"
 
 _REGLAS_TIPO_NOMBRE: tuple[tuple[str, str, str | None], ...] = (
     (
@@ -218,6 +237,24 @@ def _fecha_en_texto(texto: str) -> str:
         dia, mes, anio = int(m.group(1)), MESES_ES[m.group(2)], int(m.group(3))
         if 1 <= dia <= 31:
             return f"{anio:04d}-{mes:02d}-{dia:02d}"
+    return _fecha_en_ingles(texto)
+
+
+def _fecha_en_ingles(texto: str) -> str:
+    """`March 1, 2010`, `Monday, December 15, 2008`, `Dec. 15, 2008`, `15 December 2008`."""
+    norm = texto.lower()
+    candidatos = (
+        rf"\b({_MES_EN})\.?\s+(\d{{1,2}}){_ORDINAL},?\s+(20\d{{2}})(?!\d)",
+        rf"(?<!\d)(\d{{1,2}}){_ORDINAL}\s+(?:of\s+)?({_MES_EN})\.?,?\s+(20\d{{2}})(?!\d)",
+    )
+    for idx, patron in enumerate(candidatos):
+        for m in re.finditer(patron, norm):
+            mes_txt, dia_txt = (m.group(1), m.group(2)) if idx == 0 else (m.group(2), m.group(1))
+            dia, anio = int(dia_txt), int(m.group(3))
+            try:
+                return date(anio, MESES_EN[mes_txt], dia).isoformat()
+            except ValueError:
+                continue
     return ""
 
 
