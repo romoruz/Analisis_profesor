@@ -149,3 +149,26 @@ def test_archivos_citados_por_gpt_y_gem_existen_en_el_kit(nombre: str):
         assert ruta.split("/")[0] in RUTAS_DEL_KIT, f"{ruta} no viaja en el kit"
     # Dice qué cargar como conocimiento.
     assert "Knowledge" in texto and "kit_analisis_profesor.zip" in texto
+
+
+# --- 5.4: comando /analizar de Claude Code ---------------------------------------------------
+
+
+def test_comando_analizar_remite_al_protocolo_sin_duplicarlo():
+    ruta = RAIZ / ".claude" / "commands" / "analizar.md"
+    assert ruta.is_file(), "Falta .claude/commands/analizar.md"
+    texto = ruta.read_text(encoding="utf-8")
+    assert texto.startswith("---\n") and "description:" in texto.split("\n---\n", 1)[0]
+    assert "PROTOCOLO.md" in texto and "$ARGUMENTS" in texto
+    # Remite, no copia: es corto y no repite los encabezados ni las reglas del protocolo.
+    protocolo = (RAIZ / "PROTOCOLO.md").read_text(encoding="utf-8")
+    assert len(texto) < 0.1 * len(protocolo), (len(texto), len(protocolo))
+    lineas_protocolo = {ln.strip() for ln in protocolo.splitlines() if len(ln.strip()) > 40}
+    copiadas = [ln for ln in texto.splitlines() if ln.strip() in lineas_protocolo]
+    assert copiadas == []
+    for ruta_citada in archivos_citados(texto):
+        if ruta_citada.startswith((".venv", "scripts/")) or "<" in ruta_citada:
+            continue
+        assert (RAIZ / ruta_citada).exists(), ruta_citada
+    assert not PATRON_LLAVE.search(texto)
+    assert (RAIZ / "scripts" / "setup.sh").is_file()  # el entorno que menciona
