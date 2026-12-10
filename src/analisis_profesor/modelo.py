@@ -903,6 +903,45 @@ def sortea(
     return sorteos
 
 
+DIAS_POR_SEMESTRE = 182.625
+
+
+def pesos_recencia(
+    fechas_por_doc: Mapping[str, str],
+    fecha_ref: str,
+    semivida_semestres: float,
+) -> dict[str, float]:
+    """Peso `0.5 ** (antigüedad / semivida)` de cada examen (antigüedad en semestres).
+
+    `fecha_ref` es la fecha del examen objetivo (o, si falta, la del examen más reciente).
+    Un examen sin fecha válida pesa 1 (no se penaliza lo que no se puede fechar) y una fecha
+    posterior a `fecha_ref` cuenta como antigüedad 0. Decaimiento exponencial: tras una
+    semivida el peso baja a la mitad (`docs/METODOLOGIA_ESTADISTICA.md` §5).
+    """
+    ref = _fecha_valida(fecha_ref)
+    if ref is None:
+        fechas = [f for f in (_fecha_valida(v) for v in fechas_por_doc.values()) if f]
+        ref = max(fechas) if fechas else None
+    pesos: dict[str, float] = {}
+    for doc_id, f_txt in fechas_por_doc.items():
+        f_doc = _fecha_valida(f_txt)
+        if ref is None or f_doc is None:
+            pesos[doc_id] = 1.0
+            continue
+        edad = max(0.0, (ref - f_doc).days / DIAS_POR_SEMESTRE)
+        pesos[doc_id] = 0.5 ** (edad / semivida_semestres)
+    return pesos
+
+
+def _fecha_valida(texto: str):
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(texto or "").strip()):
+        return None
+    try:
+        return date.fromisoformat(str(texto).strip())
+    except ValueError:
+        return None
+
+
 def _clasificar_item(
     et: Etiqueta, items_por_id: Mapping[str, Item]
 ) -> tuple[str, str, str, str]:
@@ -1171,6 +1210,15 @@ def construir_cfg_desde_etiquetas(
                 for d_id in ds:
                     pesos_molde_doc[d_id] = peso_p
 
+    semivida = (config.get("modelo") or {}).get("semivida_semestres")
+    peso_rec: dict[str, float] = {}
+    if semivida:
+        peso_rec = pesos_recencia(
+            {d: examenes_meta[d][0] for d in molde_docs if d in examenes_meta},
+            str(objetivo.get("fecha", "")),
+            float(semivida),
+        )
+
     molde: dict[str, float | int] = {}
     ya_visto = objetivo.get("ya_examinado_este_semestre", [])
     rotacion_set: set[str] = {k for k in ya_visto if k in k_set}
@@ -1191,10 +1239,10 @@ def construir_cfg_desde_etiquetas(
         if et.arquetipo not in k_set:
             continue
         if doc_id in molde_docs:
-            if ponderar_final:
+            if ponderar_final or peso_rec:
                 molde[et.arquetipo] = float(molde.get(et.arquetipo, 0.0)) + pesos_molde_doc.get(
                     doc_id, 1.0
-                )
+                ) * peso_rec.get(doc_id, 1.0)
             else:
                 molde[et.arquetipo] = int(molde.get(et.arquetipo, 0)) + 1
         elif examen_en_semestre_actual(
@@ -1345,7 +1393,7 @@ def construir_cfg_desde_etiquetas(
         "arquetipos": {k: (arquetipos_cfg[k][0], arquetipos_cfg[k][1]) for k in arquetipos_cfg},
         "material": {k: round(material[k], 4) for k in arquetipos_cfg if material[k] > 0},
         "molde": {
-            k: (round(molde[k], 4) if ponderar_final else molde[k])
+            k: (round(molde[k], 4) if (ponderar_final or peso_rec) else molde[k])
             for k in arquetipos_cfg
             if molde.get(k, 0) > 0
         },
@@ -1390,6 +1438,10 @@ def construir_cfg_desde_etiquetas(
         "unidades": unidades_out,
         "puntos_molde": puntos_molde,
     }
+    if semivida:
+        # Solo con recencia activa: sin `semivida_semestres` la salida no cambia.
+        resumen_derivacion["semivida_semestres"] = float(semivida)
+        resumen_derivacion["pesos_recencia"] = {d: round(w, 4) for d, w in sorted(peso_rec.items())}
     return cfg_salida, resumen_derivacion
 
 
