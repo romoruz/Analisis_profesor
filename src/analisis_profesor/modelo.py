@@ -506,7 +506,7 @@ def _simula_con_grupos(
             continue
         acc += 1
         if usar_np:
-            cuenta[elig] += 1
+            np.add.at(cuenta, elig, 1)  # add.at cuenta repetidos (max_por_arquetipo > 1)
         else:
             for j in elig:
                 cuenta[j] += 1.0

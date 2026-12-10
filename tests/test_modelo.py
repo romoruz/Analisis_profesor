@@ -794,3 +794,16 @@ def test_max_por_arquetipo_en_materia_toml_y_sorteos(tmp_path: Path):
         assert len(arqs) == 9
         assert all(arqs.count(k) <= 2 for k in set(arqs))
         assert s["minutos"] == 180
+
+
+@pytest.mark.parametrize("usar_numpy", [True, False])
+def test_p_base_cuenta_repetidos_como_preguntas_esperadas(usar_numpy: bool):
+    """Con repetidos, sum(p_base) = media de preguntas por examen (en ambos caminos)."""
+    from analisis_profesor.modelo import _crear_rng, simula
+
+    cfg = _cfg_seis_arquetipos({7: 1.0}, max_por_arquetipo=2)
+    rng = _crear_rng(5, usar_numpy=usar_numpy)
+    probs, ex = simula(cfg, 300, rng, guardar=True)
+    assert all(len(e) == 7 for e in ex)
+    assert any(len(set(e)) < 7 for e in ex)  # hay exámenes con tipos repetidos
+    assert abs(sum(float(v) for v in probs) - 7.0) < 1e-9
