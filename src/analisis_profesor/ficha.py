@@ -16,7 +16,7 @@ from analisis_profesor.etiquetas import leer_etiquetas
 from analisis_profesor.modelo import calcular_esperadas_por_unidad
 from analisis_profesor.plan import calcular_plan
 
-VERSION_PROTOCOLO = 9
+VERSION_PROTOCOLO = 10
 
 
 def _fmt_num(val: float) -> str:

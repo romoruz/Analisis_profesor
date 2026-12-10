@@ -5,7 +5,7 @@
 > transcribir, etiquetar y redactar. Los scripts de `ap.py` hacen las cuentas (similitud,
 > estadística, sorteo) para que sean reproducibles y no inventadas.
 
-Versión del protocolo: 9
+Versión del protocolo: 10
 
 ---
 
@@ -227,6 +227,13 @@ python ap.py modelo <id>
 
 Los pesos del material, el molde, la rotación y el formato salen **automáticamente** de
 `05_etiquetas.csv` y `materia.toml`. No los inventes a mano.
+
+**Exámenes con más preguntas que arquetipos (`q > |K|`).** Por defecto un arquetipo aparece como
+máximo una vez por examen simulado (`[modelo] max_por_arquetipo = 1`), así que un tamaño `q`
+mayor que el número de arquetipos nunca se acepta (`07_modelo.json` lo avisa en `avisos_modelo`).
+Si el examen real repite tipos de pregunta (finales largos), define arquetipos más finos o sube
+`max_por_arquetipo` en `materia.toml`; con valor > 1, `p_base` de un arquetipo es el **número
+esperado de preguntas** de ese tipo por examen (puede superar 1), no una probabilidad.
 
 ## 7. Banco de ejercicios (tú) + verificación [script]
 
