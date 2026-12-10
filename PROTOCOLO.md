@@ -104,6 +104,19 @@ Inciso a.
   importantes (teoremas, definiciones, ejemplos resueltos) con `## Tema` por sección.
 - Transcribe fielmente: no corrijas ni completes lo que no se lee; marca `[ilegible]`.
 
+Al terminar de transcribir, corre el chequeo automático (no sustituye releer, pero atrapa lo
+mecánico):
+
+```
+python ap.py chequear-transcripcion <id>
+```
+
+Revisa cada `02_texto/*.md`: LaTeX balanceado (`$`, llaves, `\left`/`\right`, `\begin`/`\end`),
+que los puntos de las preguntas sumen el total esperado (`puntos_total:` en la cabecera o
+`[formato]` de `materia.toml`), numeración continua de preguntas, ejercicios e incisos, y cuenta
+las marcas `[ilegible]`. Los errores hacen que el comando falle; corrígelos en el `.md` y vuelve
+a correrlo. Los `[ilegible]` salen como aviso: confirma que cada hueco sea real.
+
 ## 3. Segmentación [script]
 
 ```
@@ -130,6 +143,12 @@ Escribe `04_similitud.json` con:
 - para cada pregunta de examen, sus 3 candidatos más parecidos entre tareas, clase y exámenes
   previos;
 - una clasificación sugerida (casi copia, adaptación o nueva).
+
+Si el material está en inglés o tiene mucho LaTeX (`\begin{pmatrix}`, `\frac`, "True or
+false (10 pts)"), corre `python ap.py similitud <id> --limpiar-latex`: antes de comparar quita los
+comandos estructurales de LaTeX y las muletillas de examen, que si no inflan la similitud de
+ítems sin relación. Sin la bandera el cálculo es el de siempre. `sugerir-arquetipos` siempre
+aplica esa limpieza.
 
 **Tú:** la similitud de texto falla con fórmulas. Para cada pregunta de examen decide, leyendo,
 de dónde sale. Anótalo en `fuente` y `nivel` del paso 5. Busca sobre todo:
