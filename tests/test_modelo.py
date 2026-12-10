@@ -292,6 +292,7 @@ def test_media_muestras_ic_contra_p_base_mini_y_sd2(mini_dir: Path, tmp_path: Pa
         "mini", raiz_trabajo=raiz_trabajo, semilla=2026, n_simulaciones=20_000, n_rejilla=500
     )
     assert "p_muestras_media" in res_mini
+    assert res_mini["ic_no_contiene_p_base"] == []
     for k in res_mini["K"]:
         assert abs(res_mini["p_muestras_media"][k] - res_mini["p_base"][k]) <= 0.03
         assert 0.0 <= res_mini["p_q05"][k] <= res_mini["p_base"][k] <= res_mini["p_q95"][k] <= 1.0
@@ -311,6 +312,7 @@ def test_media_muestras_ic_contra_p_base_mini_y_sd2(mini_dir: Path, tmp_path: Pa
         ns["CFG"], R=20_000, R_rejilla=0, semilla=2026, malla=None, incluir_intervalos=True
     )
     assert "p_muestras_media" in res_sd2
+    assert res_sd2["ic_no_contiene_p_base"] == [] and res_sd2["avisos_modelo"] == []
     for k in res_sd2["K"]:
         assert abs(res_sd2["p_muestras_media"][k] - res_sd2["p_base"][k]) <= 0.03
         assert 0.0 <= res_sd2["p_q05"][k] <= res_sd2["p_base"][k] <= res_sd2["p_q95"][k] <= 1.0
@@ -868,6 +870,8 @@ def test_4_1_intervalos_creibles_por_arquetipo_en_todos_los_modos(
     assert en_disco["p_q05"] == res["p_q05"] and en_disco["p_q95"] == res["p_q95"]
     assert set(res["p_q05"]) == set(res["p_q95"]) == set(res["K"])
     assert en_disco["metodo_ic"] == "bloques_rechazo"
+    assert en_disco["ic_no_contiene_p_base"] == []
+    assert not any("no contiene" in a for a in en_disco["avisos_modelo"])
     for k in res["K"]:
         assert 0.0 <= res["p_q05"][k] <= res["p_base"][k] <= res["p_q95"][k] <= 1.0
     # Los intervalos no son degenerados para todos los arquetipos y la lista de predicciones
@@ -878,8 +882,10 @@ def test_4_1_intervalos_creibles_por_arquetipo_en_todos_los_modos(
         assert (pred["p_q05"], pred["p_q95"]) == (res["p_q05"][k], res["p_q95"][k])
 
 
-def test_4_1_intervalo_se_ensancha_hasta_p_base_y_lo_declara(monkeypatch: pytest.MonkeyPatch):
-    """Si los cuantiles por bloque dejaran fuera a `p_base`, el intervalo la incluye y se avisa."""
+def test_4_1_si_el_intervalo_no_contiene_p_base_se_reporta_sin_tocar_los_numeros(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Caso construido: cuantiles fuera de `p_base` se reportan y se avisa; no se modifican."""
     from analisis_profesor import modelo
     from analisis_profesor.modelo import corre
 
@@ -898,10 +904,11 @@ def test_4_1_intervalo_se_ensancha_hasta_p_base_y_lo_declara(monkeypatch: pytest
         n_bloques_ic=5,
         tam_bloque_ic=5,
     )
-    assert sorted(res["ic_ajustados"]) == sorted(res["K"])
+    assert sorted(res["ic_no_contiene_p_base"]) == sorted(res["K"])
     for k in res["K"]:
         assert res["p_q05"][k] == 0.0
-        assert res["p_q95"][k] == res["p_base"][k]
+        assert res["p_q95"][k] == 0.0  # los números no se tocan
+    assert any("no contiene a p_base" in a and "tam_bloque_ic" in a for a in res["avisos_modelo"])
 
 
 def _etiquetas_dos_examenes(rasgos):
