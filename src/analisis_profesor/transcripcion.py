@@ -5,11 +5,12 @@ Revisa `trabajo/<id>/02_texto/*.md` y reporta, por documento y ubicación:
 - `latex`: `$` impares, llaves `{}` sin cerrar, `\\left`/`\\right` o `\\begin`/`\\end` desparejados;
 - `puntos`: los puntos de las preguntas no suman el total esperado (`puntos_total:` en la
   cabecera del documento, o `[formato]` de `materia.toml`) o hay preguntas sin puntos;
-- `numeracion`: preguntas o ejercicios que saltan o repiten número, incisos fuera de orden;
+- `numeracion`: preguntas o ejercicios repetidos, incisos fuera de orden y, en exámenes, saltos
+  en la numeración (en tareas un salto es solo aviso: se asignan ejercicios sueltos);
 - `ilegible`: cuántas marcas `[ilegible]` hay (aviso: es el marcador legítimo del protocolo,
   pero cada una es un hueco que hay que mirar).
 
-Los errores (`latex`, `puntos`, `numeracion`) hacen fallar el comando; `ilegible` es un aviso.
+Los errores hacen fallar el comando; `ilegible` y los saltos de numeración en tareas son avisos.
 Solo biblioteca estándar.
 """
 from __future__ import annotations
@@ -113,19 +114,19 @@ def problemas_latex(texto: str) -> list[str]:
     return out
 
 
-def _numeracion(numeros: list[int], etiqueta: str) -> list[str]:
-    out: list[str] = []
+def _numeracion(numeros: list[int], etiqueta: str) -> tuple[list[str], list[str]]:
+    """`(repetidos, huecos)` de una numeración que debería ir 1..N."""
+    repetidos: list[str] = []
     if not numeros:
-        return out
+        return repetidos, []
     vistos: set[int] = set()
     for n in numeros:
         if n in vistos:
-            out.append(f"{etiqueta} {n} repetida")
+            repetidos.append(f"{etiqueta} {n} repetida")
         vistos.add(n)
     faltan = [n for n in range(1, max(numeros) + 1) if n not in vistos]
-    if faltan:
-        out.append(f"faltan {etiqueta.lower()}s: {', '.join(map(str, faltan))}")
-    return out
+    huecos = [f"faltan {etiqueta.lower()}s: {', '.join(map(str, faltan))}"] if faltan else []
+    return repetidos, huecos
 
 
 def _total_esperado(
@@ -172,7 +173,8 @@ def chequear_documento(ruta: Path, config: dict | None = None) -> list[Hallazgo]
         for i, ln in enumerate(lineas, start=1):
             if m := _RE_PREGUNTA.match(ln):
                 preguntas.append((int(m.group(1)), m.group(2), i))
-        for problema in _numeracion([p[0] for p in preguntas], "Pregunta"):
+        repetidos, huecos = _numeracion([p[0] for p in preguntas], "Pregunta")
+        for problema in repetidos + huecos:
             hallazgos.append(Hallazgo(doc, "numeracion", "error", "preguntas", problema))
         puntos: list[float] = []
         sin_puntos: list[int] = []
@@ -211,8 +213,12 @@ def chequear_documento(ruta: Path, config: dict | None = None) -> list[Hallazgo]
                 )
     elif tipo == "tarea":
         ejercicios = [int(m.group(1)) for ln in lineas if (m := _RE_EJERCICIO.match(ln))]
-        for problema in _numeracion(ejercicios, "Ejercicio"):
+        repetidos, huecos = _numeracion(ejercicios, "Ejercicio")
+        for problema in repetidos:
             hallazgos.append(Hallazgo(doc, "numeracion", "error", "ejercicios", problema))
+        # Las tareas suelen asignar ejercicios sueltos de un libro (3, 5, 7): un hueco es aviso.
+        for problema in huecos:
+            hallazgos.append(Hallazgo(doc, "numeracion", "aviso", "ejercicios", problema))
 
     if tipo in ("examen", "tarea"):
         hallazgos.extend(_chequear_incisos(doc, lineas))
