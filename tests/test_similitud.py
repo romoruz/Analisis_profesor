@@ -219,3 +219,98 @@ def test_hallazgos_items_nuevos_sd2(sd2_dir: Path, tmp_path: Path):
     q3_may = res["preguntas_examen"]["P2_2026-05-04:Q3"]
     assert q3_may["mas_parecidos"][0][0] == "P2_2020-04-29:Q2"
     assert q3_may["mas_parecidos"][0][1] > q3_may["linea_base_p95"]
+
+
+# --- U.10.4: limpieza de LaTeX estructural y muletillas antes de vectorizar ---
+
+
+def test_u10_4_limpiar_para_tfidf_quita_comandos_y_muletillas():
+    from analisis_profesor.similitud import limpiar_para_tfidf, norm
+
+    t = norm(
+        r"True or FALSE (10 pts): \begin{pmatrix} 1 & 2 \end{pmatrix} always \frac12 \text{si}"
+    )
+    limpio = limpiar_para_tfidf(t)
+    for fuera in ("begin", "end", "pmatrix", "frac", "text", "true", "false", "pts", "always"):
+        assert fuera not in limpio.replace("\\", " ").split(), (fuera, limpio)
+    # Contenido y símbolos que no son estructura se conservan.
+    assert "1 & 2" in limpio and "12" in limpio and "si" in limpio and "or" in limpio
+
+
+def test_u10_4_no_toca_texto_sin_latex_ni_muletillas():
+    from analisis_profesor.similitud import limpiar_para_tfidf, norm
+
+    for t in (
+        "Sea A una matriz de 3x3; calcule det(A) = x^2 + 1.",
+        "Resuelva la ecuacion diferencial y'' + 3y' + 2y = 0 (2.5 puntos).",
+        r"Muestre que \theta = \sin(x) + 2.",
+    ):
+        assert limpiar_para_tfidf(norm(t)) == norm(t)
+
+
+def test_u10_4_similitud_ignora_estructura_latex_con_la_bandera():
+    """Con `limpiar_latex`, quitar el boilerplate acerca dos enunciados que solo difieren en eso."""
+    from analisis_profesor.similitud import compara
+
+    a = ("a", r"Find the eigenvalues of \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}.")
+    b = ("b", r"True or false (5 pts): find the eigenvalues of 1 & 2 \\ 3 & 4.")
+    ruido = [
+        (f"n{i}", f"Compute the orbit of planet {i} using angular momentum and energy.")
+        for i in range(4)
+    ]
+    limpio = compara([a], [b, *ruido], usar_sklearn=False, limpiar_latex=True)
+    limpio = limpio["top"]["a"]["mas_parecidos"][0]
+    crudo = compara([a], [b, *ruido], usar_sklearn=False)["top"]["a"]["mas_parecidos"][0]
+    assert limpio[0] == crudo[0] == "b"
+    assert limpio[1] > crudo[1]
+
+
+def test_u10_4_sin_la_bandera_compara_es_exactamente_norm(
+    mini_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Por defecto la limpieza no corre: mismo resultado que vectorizar `norm(texto)` a pelo."""
+    import analisis_profesor.similitud as sim_mod
+    from analisis_profesor.similitud import calcular_similitud, compara, matriz, norm
+
+    # (1) texto con \frac y pmatrix: compara == cálculo manual con `norm`
+    latex = [
+        ("a", r"Sea \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}, calcule \frac{1}{2} det."),
+        ("b", r"True or false (5 pts): \begin{pmatrix} 1 & 2 \end{pmatrix} always \frac{1}{3}."),
+        ("c", "Resuelva la ecuacion diferencial y' = 2y con y(0) = 1."),
+        ("d", "Integre por partes x e^x entre 0 y 1."),
+    ]
+    res = compara(latex[:1], latex[1:], usar_sklearn=False)
+    s = matriz([norm(t) for _, t in latex], usar_sklearn=False)
+    esperado = sorted(((latex[j][0], round(s[0][j], 3)) for j in (1, 2, 3)), key=lambda x: -x[1])
+    assert [tuple(x) for x in res["top"]["a"]["mas_parecidos"]] == esperado
+
+    # (2) a nivel módulo, si `preparar_para_tfidf` se rompiera, el default no se enteraría
+    def _boom(_t: str) -> str:
+        raise AssertionError("el default no debe limpiar")
+
+    monkeypatch.setattr(sim_mod, "preparar_para_tfidf", _boom)
+    assert compara(latex[:1], latex[1:], usar_sklearn=False)["top"]["a"]["mas_parecidos"]
+
+    # (3) sobre mini el default no limpia (aunque `preparar_para_tfidf` reventara) y la
+    # bandera sí lo anota en el JSON
+    raiz = tmp_path / "trabajo"
+    shutil.copytree(mini_dir, raiz / "mini")
+    segmentar_carpeta("mini", raiz_trabajo=raiz)
+    r1 = calcular_similitud("mini", raiz_trabajo=raiz, usar_sklearn=False)
+    assert "limpiar_latex" not in r1 and r1["preguntas_examen"]
+    monkeypatch.undo()
+    r2 = calcular_similitud("mini", raiz_trabajo=raiz, usar_sklearn=False, limpiar_latex=True)
+    assert r2["limpiar_latex"] is True
+
+
+def test_u10_4_cli_limpiar_latex(
+    mini_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)
+    shutil.copytree(mini_dir, tmp_path / "trabajo" / "mini")
+    segmentar_carpeta("mini", raiz_trabajo=tmp_path / "trabajo")
+    ruta = tmp_path / "trabajo" / "mini" / "04_similitud.json"
+    assert main(["similitud", "mini"]) == 0
+    assert "limpiar_latex" not in json.loads(ruta.read_text(encoding="utf-8"))
+    assert main(["similitud", "mini", "--limpiar-latex"]) == 0
+    assert json.loads(ruta.read_text(encoding="utf-8"))["limpiar_latex"] is True
