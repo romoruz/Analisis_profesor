@@ -14,6 +14,7 @@ from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 
+from analisis_profesor.chequeo_predictivo import chequeo_predictivo
 from analisis_profesor.config import leer_config_materia
 from analisis_profesor.esquemas import Etiqueta, Item, Prediccion, leer_jsonl
 from analisis_profesor.estadistica import intervalo_jeffreys
@@ -654,6 +655,7 @@ def corre(
     incluir_intervalos: bool = False,
     n_bloques_ic: int = 800,
     tam_bloque_ic: int = 25,
+    devolver_examenes: bool = False,
 ) -> dict:
     """Ejecuta simulación base, barrido de rejilla, intervalos por bloques y combinaciones top.
 
@@ -797,6 +799,8 @@ def corre(
             "ic_simulacion": ic_dem,
         }
 
+    if devolver_examenes:
+        out["_examenes"] = ex  # para chequeos predictivos; el llamador lo retira antes de guardar
     out["p_grupos"] = p_grupos
     out["combinaciones_top"] = [
         (list(c), round(cnt / len(ex), 3))
@@ -959,6 +963,31 @@ def _clasificar_item(
     if et.fuente or et.nivel or et.puntos is not None:
         return doc_id, "examen", fecha, parcial
     return doc_id, "clase", fecha, parcial
+
+
+def _molde_observado(
+    preguntas_examen: Sequence[tuple[Etiqueta, str, str, str]],
+    molde_docs: Collection[str],
+    minutos_molde: Mapping[str, float],
+) -> dict[str, dict]:
+    """Por examen del molde: nº de preguntas, minutos y conteo por nivel de reciclaje."""
+    obs: dict[str, dict] = {}
+    for et, doc_id, _fecha, _parcial in preguntas_examen:
+        if doc_id not in molde_docs:
+            continue
+        fila = obs.setdefault(
+            doc_id,
+            {
+                "q": 0,
+                "minutos": minutos_molde.get(doc_id),
+                "niveles": dict.fromkeys(_NIVELES_POR_DEFECTO, 0),
+            },
+        )
+        fila["q"] += 1
+        nv = "adaptación" if et.nivel == "adaptacion" else et.nivel
+        if nv in fila["niveles"]:
+            fila["niveles"][nv] += 1
+    return {d: obs[d] for d in sorted(obs)}
 
 
 def _base_ejercicio_tarea(item_id: str) -> str:
@@ -1438,6 +1467,9 @@ def construir_cfg_desde_etiquetas(
         "unidades": unidades_out,
         "puntos_molde": puntos_molde,
     }
+    resumen_derivacion["molde_observado"] = _molde_observado(
+        preguntas_examen, molde_docs, minutos_molde
+    )
     if semivida:
         # Solo con recencia activa: sin `semivida_semestres` la salida no cambia.
         resumen_derivacion["semivida_semestres"] = float(semivida)
@@ -1491,7 +1523,9 @@ def calcular_modelo(
         malla=malla,
         usar_numpy=usar_numpy,
         incluir_intervalos=True,
+        devolver_examenes=True,
     )
+    examenes_sim = res.pop("_examenes")
 
     niveles_prob = derivacion["niveles"]
     niv_keys = list(niveles_prob)
@@ -1528,6 +1562,14 @@ def calcular_modelo(
         for k in res["K"]
     ]
 
+    chequeo = chequeo_predictivo(
+        examenes_sim,
+        {k: float(v[1]) for k, v in cfg_modelo["arquetipos"].items()},
+        derivacion["molde_observado"],
+        derivacion["niveles"],
+        semilla=sem + 104_729,
+    )
+
     n_molde = int(derivacion["n_examenes_molde"])
     res["demostracion_inferencia"] = {
         **res["demostracion_inferencia"],
@@ -1549,6 +1591,7 @@ def calcular_modelo(
         "exploratorio": n_molde < 10,
         **res,
         "predicciones": predicciones,
+        "chequeo_predictivo": chequeo,
         "parametros_derivados": derivacion,
         "sorteos_independientes": sorteos_indep,
         "sorteos": sorteos_bal,
