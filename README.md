@@ -7,7 +7,7 @@ es más probable que salgan, cuánto recicla el profesor, cómo distribuye los p
 difícil examina comparado con la tarea.
 
 No hacen falta API keys. La IA del chat (Claude, ChatGPT, Gemini o Antigravity) sigue
-[`PROTOCOLO.md`](PROTOCOLO.md) (v9):
+[`PROTOCOLO.md`](PROTOCOLO.md) (v10):
 
 - **la IA** lee, transcribe, clasifica el estilo de cada pregunta y redacta;
 - **los scripts de `ap.py`** hacen las cuentas (similitud TF-IDF, dificultad, modelo bayesiano,
@@ -74,7 +74,7 @@ verificadores reproducibles (`verificadores.py` + verificación numérica de enu
 
 | Ruta | Qué contiene |
 |---|---|
-| `PROTOCOLO.md` | Manual paso a paso (v9) que sigue la IA |
+| `PROTOCOLO.md` | Manual paso a paso (v10) que sigue la IA |
 | `ap.py` + `src/analisis_profesor/` | CLI y motor de cálculo (solo librería estándar, `numpy` y `scipy`, con respaldo en Python puro) |
 | `materias/` | Configuraciones listas (`estmat`, `sd2`) y `_plantilla/` para nuevas materias |
 | `plantillas/` | Plantillas de `FICHA_TECNICA.md`, `GUIA_PARCIAL.md` y guía completa en LaTeX |
