@@ -120,6 +120,10 @@ def _clasificar_tipo_documento(et: Etiqueta, items_por_id: Mapping[str, Item]) -
     return "clase"
 
 
+# Claves de `materia.toml` que lee `calcular_dificultad`: solo ellas invalidan `06_dificultad.json`.
+CLAVES_CONFIG_USADAS: tuple[str, ...] = ("rasgos", "rasgos_perfil", "formato.puntos_por_pregunta")
+
+
 def hay_items_sin_calificaciones(items_por_id: Mapping[str, Item]) -> bool:
     """True si hay ítems segmentados y ninguno trae `puntos_obtenidos` (U.10.5).
 
@@ -684,7 +688,9 @@ def calcular_dificultad(
         "contra_calificaciones": emp,
         "desempeno_por_arquetipo": desempeno,
         "procedencia": construir_procedencia(
-            base, ("materia.toml", "materia.json", "03_items.jsonl", "05_etiquetas.csv")
+            base,
+            ("materia.toml", "materia.json", "03_items.jsonl", "05_etiquetas.csv"),
+            claves_config=CLAVES_CONFIG_USADAS,
         ),
     }
     (base / "06_dificultad.json").write_text(

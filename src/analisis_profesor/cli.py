@@ -309,6 +309,8 @@ def main(argv: list[str] | None = None) -> int:
                 f"  {campo}: alpha={info['alfa']:.3f} IC={info['ic_bootstrap']} "
                 f"[{info['clasificacion']}]"
             )
+        for aviso in res.get("avisos", []):
+            print(f"  Aviso: {aviso}")
         return 0
     if a.cmd == "dificultad":
         ruta_etiq = Path("trabajo") / a.materia / "05_etiquetas.csv"
