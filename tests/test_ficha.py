@@ -534,3 +534,21 @@ def test_unidades_config_modelo_y_bitacora_claude_gemini(tmp_path: Path):
             fila_u = next(ln for ln in ficha_txt.splitlines() if ln.startswith(f"| {u_nom} |"))
             valor = float(fila_u.split("|")[3].strip())
             assert abs(valor - esp_bit) <= 0.01, f"{ia}/{u_nom}: {valor} vs {esp_bit}"
+
+
+def test_4_1_ficha_muestra_intervalo_creible_de_cada_arquetipo(mini_dir: Path, tmp_path: Path):
+    from analisis_profesor.ficha import generar_ficha_tecnica
+
+    raiz = tmp_path / "trabajo"
+    carpeta = raiz / "mini"
+    shutil.copytree(mini_dir, carpeta)
+    calcular_dificultad("mini", raiz_trabajo=raiz, semilla=2026)
+    mod = calcular_modelo(
+        "mini", raiz_trabajo=raiz, semilla=2026, n_simulaciones=500, n_rejilla=40, n_sorteos=3
+    )
+    calcular_plan("mini", raiz_trabajo=raiz)
+    texto = generar_ficha_tecnica("mini", raiz_trabajo=raiz, fecha="2026-12-04").read_text(
+        encoding="utf-8"
+    )
+    for k in mod["K"]:
+        assert f"[{mod['p_q05'][k]:.3f}, {mod['p_q95'][k]:.3f}]" in texto, k

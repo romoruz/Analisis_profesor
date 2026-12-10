@@ -292,6 +292,7 @@ def test_media_muestras_ic_contra_p_base_mini_y_sd2(mini_dir: Path, tmp_path: Pa
         "mini", raiz_trabajo=raiz_trabajo, semilla=2026, n_simulaciones=20_000, n_rejilla=500
     )
     assert "p_muestras_media" in res_mini
+    assert res_mini["ic_no_contiene_p_base"] == []
     for k in res_mini["K"]:
         assert abs(res_mini["p_muestras_media"][k] - res_mini["p_base"][k]) <= 0.03
         assert 0.0 <= res_mini["p_q05"][k] <= res_mini["p_base"][k] <= res_mini["p_q95"][k] <= 1.0
@@ -311,6 +312,7 @@ def test_media_muestras_ic_contra_p_base_mini_y_sd2(mini_dir: Path, tmp_path: Pa
         ns["CFG"], R=20_000, R_rejilla=0, semilla=2026, malla=None, incluir_intervalos=True
     )
     assert "p_muestras_media" in res_sd2
+    assert res_sd2["ic_no_contiene_p_base"] == [] and res_sd2["avisos_modelo"] == []
     for k in res_sd2["K"]:
         assert abs(res_sd2["p_muestras_media"][k] - res_sd2["p_base"][k]) <= 0.03
         assert 0.0 <= res_sd2["p_q05"][k] <= res_sd2["p_base"][k] <= res_sd2["p_q95"][k] <= 1.0
@@ -844,6 +846,69 @@ def test_modelo_numpy_y_puro_concuerdan_tras_muestreo_por_cdf():
     b = corre(cfg, R=20_000, R_rejilla=0, semilla=2026, malla=None, usar_numpy=False)
     for k in a["K"]:
         assert abs(a["p_base"][k] - b["p_base"][k]) < 0.03
+
+
+@pytest.mark.parametrize("usar_numpy", [True, False])
+def test_4_1_intervalos_creibles_por_arquetipo_en_todos_los_modos(
+    mini_dir: Path, tmp_path: Path, usar_numpy: bool
+):
+    """4.1: `07_modelo.json` trae `p_q05`/`p_q95` por arquetipo, con q05 <= p <= q95."""
+    from analisis_profesor.modelo import calcular_modelo
+
+    raiz = tmp_path / "trabajo"
+    shutil.copytree(mini_dir, raiz / "mini")
+    res = calcular_modelo(
+        "mini",
+        raiz_trabajo=raiz,
+        semilla=2026,
+        n_simulaciones=3000,
+        n_rejilla=100,
+        n_sorteos=3,
+        usar_numpy=usar_numpy,
+    )
+    en_disco = json.loads((raiz / "mini" / "07_modelo.json").read_text(encoding="utf-8"))
+    assert en_disco["p_q05"] == res["p_q05"] and en_disco["p_q95"] == res["p_q95"]
+    assert set(res["p_q05"]) == set(res["p_q95"]) == set(res["K"])
+    assert en_disco["metodo_ic"] == "bloques_rechazo"
+    assert en_disco["ic_no_contiene_p_base"] == []
+    assert not any("no contiene" in a for a in en_disco["avisos_modelo"])
+    for k in res["K"]:
+        assert 0.0 <= res["p_q05"][k] <= res["p_base"][k] <= res["p_q95"][k] <= 1.0
+    # Los intervalos no son degenerados para todos los arquetipos y la lista de predicciones
+    # (la que consume `evaluar`) repite exactamente los mismos números.
+    assert any(res["p_q95"][k] > res["p_q05"][k] for k in res["K"])
+    for pred in res["predicciones"]:
+        k = pred["arquetipo"]
+        assert (pred["p_q05"], pred["p_q95"]) == (res["p_q05"][k], res["p_q95"][k])
+
+
+def test_4_1_si_el_intervalo_no_contiene_p_base_se_reporta_sin_tocar_los_numeros(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Caso construido: cuantiles fuera de `p_base` se reportan y se avisa; no se modifican."""
+    from analisis_profesor import modelo
+    from analisis_profesor.modelo import corre
+
+    def _cuantiles_fuera(muestras, n_cols, *, usar_np):
+        ceros = [0.0] * n_cols
+        return ceros, ceros, ceros
+
+    monkeypatch.setattr(modelo, "_cuantiles_muestras", _cuantiles_fuera)
+    res = corre(
+        _cfg_seis_arquetipos({4: 1.0}),
+        R=500,
+        R_rejilla=0,
+        semilla=1,
+        malla=None,
+        incluir_intervalos=True,
+        n_bloques_ic=5,
+        tam_bloque_ic=5,
+    )
+    assert sorted(res["ic_no_contiene_p_base"]) == sorted(res["K"])
+    for k in res["K"]:
+        assert res["p_q05"][k] == 0.0
+        assert res["p_q95"][k] == 0.0  # los números no se tocan
+    assert any("no contiene a p_base" in a and "tam_bloque_ic" in a for a in res["avisos_modelo"])
 
 
 def _etiquetas_dos_examenes(rasgos):

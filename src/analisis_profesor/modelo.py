@@ -756,6 +756,17 @@ def corre(
         q05, q95, medias_q = _cuantiles_muestras(q_muestras, len(k_lista), usar_np=usar_np)
         out["p_q05"] = {k: round(float(v), 3) for k, v in zip(k_lista, q05, strict=True)}
         out["p_q95"] = {k: round(float(v), 3) for k, v in zip(k_lista, q95, strict=True)}
+        # 4.1: los cuantiles se reportan tal como salen. Si alguno no contiene a `p_base` (p cerca
+        # de 0 o 1, o pocos bloques) no se corrige: se declara en `ic_no_contiene_p_base`.
+        fuera = [k for k in k_lista if not out["p_q05"][k] <= out["p_base"][k] <= out["p_q95"][k]]
+        out["ic_no_contiene_p_base"] = fuera
+        if fuera:
+            avisos_modelo.append(
+                f"El intervalo creíble 5-95 % no contiene a p_base en {', '.join(fuera)}. "
+                "Causa probable: p cercana a 0 o 1 o pocos bloques (la mayoría de los bloques "
+                "da frecuencia 0 o 1); sube R (`--simulaciones`) o `tam_bloque_ic` y vuelve a "
+                "correr. Los cuantiles se dejan como salieron."
+            )
         out["p_muestras_media"] = {
             k: round(float(v), 3) for k, v in zip(k_lista, medias_q, strict=True)
         }
