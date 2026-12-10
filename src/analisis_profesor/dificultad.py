@@ -120,6 +120,15 @@ def _clasificar_tipo_documento(et: Etiqueta, items_por_id: Mapping[str, Item]) -
     return "clase"
 
 
+def hay_items_sin_calificaciones(items_por_id: Mapping[str, Item]) -> bool:
+    """True si hay ítems segmentados y ninguno trae `puntos_obtenidos` (U.10.5).
+
+    Sin `03_items.jsonl` (flujo heredado de `legacy/`, donde las calificaciones vienen en
+    `05_etiquetas.csv`) no se puede afirmar nada y devuelve False.
+    """
+    return bool(items_por_id) and all(it.puntos_obtenidos is None for it in items_por_id.values())
+
+
 def _construir_registros(
     etiquetas: Sequence[Etiqueta],
     rasgos_cfg: Mapping[str, tuple[float, int, int]],
@@ -128,6 +137,9 @@ def _construir_registros(
     requeridos = set(rasgos_cfg)
     registros: list[_RegistroDificultad] = []
     vistos: set[str] = set()
+    # U.10.5: si hay `03_items.jsonl` pero ningún ítem trae `puntos_obtenidos`, la columna
+    # `puntos` de `05_etiquetas.csv` no son calificaciones reales: no se usa.
+    sin_calificaciones = hay_items_sin_calificaciones(items_por_id)
     for et in etiquetas:
         if et.pasada != 1 or et.item_id in vistos:
             continue
@@ -139,7 +151,10 @@ def _construir_registros(
             continue
         origen = et.item_id.split(":", 1)[0]
         it = items_por_id.get(et.item_id)
-        puntos = et.puntos if et.puntos is not None else (it.puntos_obtenidos if it else None)
+        if sin_calificaciones:
+            puntos = None
+        else:
+            puntos = et.puntos if et.puntos is not None else (it.puntos_obtenidos if it else None)
         registros.append(
             _RegistroDificultad(
                 item_id=et.item_id,
