@@ -276,3 +276,34 @@ def test_u6_no_regresion_notacion_cientifica_cuantiles_y_falsos_positivos():
     fallidos = [it for it in res2["items"] if not it["ok"]]
     assert len(fallidos) == 4  # (a), 1., *, v^{10}
     assert any("1 - \\Phi(k - 1)" in s["fragmento"] for s in res2["sin_verificar"])
+
+
+@pytest.mark.parametrize(
+    "asignacion",
+    ["P_0 = 40", "P_w = 8", "P_f = 8", "t_b = 10", "P_p = 8", "P_{max} = 8"],
+)
+def test_u10_6_asignaciones_de_variables_no_son_sin_verificar(asignacion: str):
+    """U.10.6: variables de potencia/tiempo con subíndice simple no son cuantiles ni p-values."""
+    from analisis_profesor.enunciados import analizar_enunciados_texto
+
+    for texto in (
+        f"## Pregunta 1\n- Potencia: ${asignacion}$ kW.\n",
+        f"## Pregunta 1\n- Datos: {asignacion} y $i = 2$.\n",
+    ):
+        res = analizar_enunciados_texto(texto, fuente="fisica.md")
+        assert res["sin_verificar"] == []
+        assert res["items"] == []
+
+
+def test_u10_6_subindices_de_cuantil_siguen_marcandose():
+    from analisis_profesor.enunciados import analizar_enunciados_texto
+
+    texto = (
+        "## Pregunta 1\n"
+        "- $z_{\\alpha/2} = 1.96$.\n"
+        "- $t_{0.975} = 2.26$.\n"
+        "- $t_{12} = 1.7$.\n"
+        "- $f_{\\alpha; 2, 3} = 4.1234$.\n"
+    )
+    res = analizar_enunciados_texto(texto, fuente="stats.md")
+    assert sorted(s["linea"] for s in res["sin_verificar"]) == [2, 3, 4, 5]
