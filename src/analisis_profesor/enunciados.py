@@ -310,6 +310,27 @@ _RE_POST_OP = re.compile(
 )
 
 
+_RE_SUBINDICE_SIMPLE = re.compile(r"[A-Za-z0-9]|[A-Za-z]{2,}")
+_RE_SIMBOLO_CON_SUBINDICE = re.compile(r"(?:\\mathbb\s*\{P\}|[tzPFf])\s*_\s*$")
+
+
+def _subindice_no_estadistico(ln: str, m: re.Match[str]) -> bool:
+    """True si `m` es `t_`, `z_`, `P_`, `F_`... con subíndice de variable común (U.10.6).
+
+    `P_0 = 40`, `P_w = 8`, `t_b = 10` son asignaciones de variables, no cuantiles ni
+    probabilidades: el subíndice es un solo carácter (`0`, `w`, `b`) o una palabra
+    alfabética sin barra invertida (`max`). Los subíndices de cuantil (`t_{12; 0.95}`,
+    `z_{\\alpha/2}`, `F_{1, 10; 0.001}`, `t_{0.975}`) llevan números decimales, `;`, `,` o
+    letras griegas y siguen marcándose.
+    """
+    if not _RE_SIMBOLO_CON_SUBINDICE.search(m.group(0)):
+        return False
+    resto = ln[m.end() :]
+    llaves = re.match(r"\{([^{}]*)\}", resto)
+    sub = llaves.group(1).strip() if llaves else resto[:1]
+    return bool(_RE_SUBINDICE_SIMPLE.fullmatch(sub))
+
+
 def _es_expresion_aislada(ln: str, start: int, end: int) -> bool:
     """Devuelve False si la coincidencia tiene coeficiente/operador delante o aritmética detrás."""
     pref = re.sub(r"\*\*\s*$", "", ln[:start])
@@ -335,6 +356,8 @@ def _buscar_sin_verificar_en_linea(
     n = len(ln)
     for m in _PAT_SIMBOLO_DIST.finditer(ln):
         if any(a <= m.start() < b for a, b in cubiertos):
+            continue
+        if _subindice_no_estadistico(ln, m):
             continue
         prof_par = 0
         prof_llave = 0
