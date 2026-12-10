@@ -458,7 +458,7 @@ el criterio.
       registradas como `U.10.1`–`U.10.9`).
 
 ### Lote U4: cierre
-- [ ] U.11 `docs/GUIA_NUEVA_MATERIA.md` (era la 8.3): de un zip a la ficha en 30 minutos, con un
+- [x] U.11 `docs/GUIA_NUEVA_MATERIA.md` (era la 8.3): de un zip a la ficha en 30 minutos, con un
       ejemplo de cada perfil.
       *Acepta:* los comandos de la guía corren tal cual sobre `mini` (test que los extrae y los
       ejecuta); un ejemplo de `materia.toml` por perfil que `config.py` carga sin error.
@@ -470,19 +470,19 @@ Los nombres de archivo y las fechas de los criterios vienen de la bitácora
 `docs/pruebas_chat/generalidad_2026-12-07.md` (material real de MIT OCW). Los tests los usan como
 cadenas; no se sube material.
 
-- [ ] U.10.1 **`ingesta` en inglés (tipos y parciales):** reconocer sufijos `_sol`, `_soln`,
+- [x] U.10.1 **`ingesta` en inglés (tipos y parciales):** reconocer sufijos `_sol`, `_soln`,
       `Answers` como `pauta` antes de clasificar `examen`, distinguir `quiz`/`midterm` (`P1`/`P2`/`P3`)
       de `final`, y no clasificar hojas de ecuaciones ni inventar `P9` por tokens internos.
       *Acepta:* test parametrizado con los 13 nombres de la bitácora (§4.1) → `pauta`;
       `exam1sol.pdf` → `pauta`; `2006_quiz1.pdf` → `P1`, `exam2_s10.pdf` → `P2`,
       `exam3_s10.pdf` → `P3`, `final_f05.pdf` → `final`; `e3equations.pdf` no es `examen`;
       `MIT18_06S10_symmbases.pdf` no tiene parcial. Los tests de SD-II y `mini` siguen igual.
-- [ ] U.10.2 **`ingesta` fechas en inglés:** soportar nombres de meses en inglés (`March 1, 2010`,
+- [x] U.10.2 **`ingesta` fechas en inglés:** soportar nombres de meses en inglés (`March 1, 2010`,
       `October 10th, 2007`, `December 15, 2008`) en `ingesta.py` para evitar 0 % de cobertura.
       *Acepta:* las 5 fechas de la bitácora (§4.2), incluida `Monday, December 15, 2008`, dan
       AAAA-MM-DD; abreviaturas (`Dec. 15, 2008`) y `15 December 2008` también; las fechas en
       español no cambian.
-- [ ] U.10.3 **Detección de fórmulas rasterizadas y matrices en PDF (`ingesta` / `segmentacion`):**
+- [x] U.10.3 **Detección de fórmulas rasterizadas y matrices en PDF (`ingesta` / `segmentacion`):**
       detectar páginas con alta proporción de imágenes/ecuaciones embebidas o tablas de matrices rotas,
       homologar `necesita_transcripcion` entre `fitz` y `pdftotext`, y reconocer encabezados de
       ítems en inglés (`Problem N`, `N. (XX points)`).
@@ -490,35 +490,38 @@ cadenas; no se sube material.
       encabezado con sus puntos; una página con ≥ 1 imagen y < 200 caracteres va a pendientes
       con el motivo; el criterio de `necesita_transcripcion` es una sola función usada por todos
       los lectores (test con el mismo texto simulado por lector → mismo resultado).
-- [ ] U.10.4 **Limpieza LaTeX y boilerplate inglés en TF-IDF (`arquetipos` / `similitud`):**
+- [x] U.10.4 **Limpieza LaTeX y boilerplate inglés en TF-IDF (`arquetipos` / `similitud`):**
       filtrar comandos estructurales LaTeX (`begin`, `end`, `pmatrix`, `frac`, `text`) y muletillas de
       examen en inglés (`true`, `false`, `always`, `pts`, `multiple`, `choice`) antes de vectorizar.
+      (PR #63: la limpieza es opcional en `similitud` con `--limpiar-latex`; siempre activa en
+      `sugerir-arquetipos`. Pendiente del dueño: `pytest -m real` con estmat.)
       *Acepta:* ningún término característico de `sugerir-arquetipos` es un comando LaTeX ni una
       muletilla de la lista; similitud de SD-II (1.5) sigue ±0.01 y U.3 sobre estmat no baja de
       sus cifras.
-- [ ] U.10.5 **Guardia de calificaciones en `dificultad` / `ficha`:** no construir
+- [x] U.10.5 **Guardia de calificaciones en `dificultad` / `ficha`:** no construir
       `contra_calificaciones` ni imprimir `## 7. Tu desempeño` cuando `03_items.jsonl` no tenga
       ningún `puntos_obtenidos` real (evitar comparar `05_etiquetas.csv.puntos` contra `puntos_max`).
       *Acepta:* `mini` sin `puntos_obtenidos` → sin `contra_calificaciones` y sin §7; con
       calificaciones, salida idéntica a la actual (SD-II).
-- [ ] U.10.6 **Falsos positivos de variables en `verificar-enunciados`:** no marcar asignaciones de
+- [x] U.10.6 **Falsos positivos de variables en `verificar-enunciados`:** no marcar asignaciones de
       variables no probabilísticas (`P_0 = 40`, `P_w = 8`, `P_f = 8`, `t_b = 10` fuera de contextos
       estadísticos) como cuantiles o *p-values* `sin_verificar`.
       *Acepta:* esas 5 cadenas (más `P_p = 8`) dan 0 `sin_verificar`; los fixtures de H.3, R3.1 y
       U.6 dan exactamente los mismos resultados que hoy.
-- [ ] U.10.7 **Exámenes largos con `q > |K|` en `modelo.py`:** permitir configurar arquetipos
+- [x] U.10.7 **Exámenes largos con `q > |K|` en `modelo.py`:** permitir configurar arquetipos
       repetibles o muestreo con reemplazo controlado cuando un examen final tiene más preguntas que
       arquetipos definidos (`8.012` `q=8 > 6`, `18.06` `q=9 > 6`) sin rechazar el 100 % de esos tamaños.
       *Acepta:* opción en `materia.toml` (p. ej. `[modelo] max_por_arquetipo`), con default que
       deja SD-II y estmat bit a bit iguales con la misma semilla; con 6 arquetipos y moldes de
       q = 9, la tasa de aceptación de q = 9 es > 0; documentado en PROTOCOLO (subir versión).
-- [ ] U.10.8 **Rendimiento de `modelo.py` en modo COMPLETO:** reemplazar llamadas escalares a
+- [x] U.10.8 **Rendimiento de `modelo.py` en modo COMPLETO:** reemplazar llamadas escalares a
       `np.random.Generator.choice(..., p=...)` en el lazo de rechazo por muestreo vectorizado o
       alias/CDF en Python puro para evitar la penalización 5–8× observada frente al modo REDUCIDO.
+      (PR #67: 1.07× REDUCIDO, bit a bit idéntico; no se cambió el generador.)
       *Acepta:* COMPLETO no más lento que REDUCIDO (medido y reportado en el PR, R = 20000);
       la regresión 1.8 contra legacy sigue pasando con su tolerancia sin tocarla. Si cambiar el
       generador cambia los números exactos, se documenta y se pide aprobación antes de seguir.
-- [ ] U.10.9 **Ergonomía de `[unidades]`/`[grupos]`, `procedencia` por sección y `acuerdo`:**
+- [x] U.10.9 **Ergonomía de `[unidades]`/`[grupos]`, `procedencia` por sección y `acuerdo`:**
       aceptar nombres de `[unidades]` en `restricciones.a_lo_mas` sin obligar a duplicarlos en
       `[grupos]`, calcular procedencia de `06_dificultad.json` solo sobre claves usadas de
       `materia.toml`, y emitir aviso cuando Krippendorff `alpha = 0` se deba a baja varianza/prevalencia.
@@ -530,15 +533,16 @@ cadenas; no se sube material.
 
 - [x] 3.1 `acuerdo`: α de Krippendorff ordinal entre las dos pasadas del paso 5.2 (y contra
       etiquetas humanas, si las hay) y reporte de rasgos inestables.
-- [ ] 3.2 Similitud de fórmulas: LaTeX → sympy con símbolos canónicos y comparación de árbol de
+- [x] 3.2 Similitud de fórmulas: LaTeX → sympy con símbolos canónicos y comparación de árbol de
       operadores; Jaccard de tokens LaTeX si no hay sympy.
+      (PR #66. Pendiente del dueño: verificar con el corpus real, `pytest -m real`.)
       *Acepta:* con el corpus de `legacy/`, detecta P2_2026-10-19:Q1 ≈ T4:3a; sin sympy cae a
       Jaccard y lo dice en la salida; la similitud 1.5 no cambia si no se activa.
-- [ ] 3.3 MinHash en Python puro (o datasketch) para copias literales, y fusión de las
+- [x] 3.3 MinHash en Python puro (o datasketch) para copias literales, y fusión de las
       similitudes con control de falsos positivos (Benjamini-Hochberg).
       *Acepta:* con 128 permutaciones y semilla, |Jaccard estimado − exacto| ≤ 0.1 en pares de
       prueba; BH contra `scipy.stats.false_discovery_control`; SD-II 1.5 sin cambios.
-- [ ] 3.4 Chequeos automáticos de transcripción: LaTeX balanceado, puntos que suman, numeración
+- [x] 3.4 Chequeos automáticos de transcripción: LaTeX balanceado, puntos que suman, numeración
       continua y `[ilegible]` contados.
       *Acepta:* `ap.py chequear-transcripcion <id>`; `mini` sale limpio; copias dañadas en el
       test (llave sin cerrar, puntos que no suman, Q3 sin Q2, 2 `[ilegible]`) dan cada error.
@@ -546,41 +550,41 @@ cadenas; no se sube material.
 
 ## Fase 4: Estadística sólida
 
-- [ ] 4.1 Intervalos creíbles 5-95 % por arquetipo, además del rango de sensibilidad.
+- [x] 4.1 Intervalos creíbles 5-95 % por arquetipo, además del rango de sensibilidad.
       *Acepta:* `07_modelo.json` trae `p_q05`/`p_q95` por arquetipo en todos los modos (ya existe
       en parte: verificar y cubrir con test) y la ficha los muestra; q05 ≤ p ≤ q95.
-- [ ] 4.2 Recencia: peso por antigüedad del examen.
+- [x] 4.2 Recencia: peso por antigüedad del examen.
       *Acepta:* `[modelo] semivida_semestres` opcional; sin ella, salidas idénticas; con ella,
       test donde el examen reciente pesa más; correr `backtesting` con y sin y reportar ambos en
       la bitácora, gane o pierda.
 - [x] 4.3 Backtesting: cubierta por H.5/U.8 (`backtesting.py`).
-- [ ] 4.4 Diario de predicciones: `07_modelo.json` con fecha, y `ap.py evaluar` cuando llega el
+- [x] 4.4 Diario de predicciones: `07_modelo.json` con fecha, y `ap.py evaluar` cuando llega el
       examen real. (`evaluar` ya existe por H.4.)
       *Acepta:* `07_modelo.json` guarda `fecha_prediccion` (y la versión del protocolo);
       `evaluar` rechaza una predicción con fecha posterior al examen.
-- [ ] 4.5 Chequeos predictivos posteriores (número de preguntas, minutos, mezcla de fuentes).
+- [x] 4.5 Chequeos predictivos posteriores (número de preguntas, minutos, mezcla de fuentes).
       *Acepta:* `07_modelo.json` reporta, para cada molde, el percentil de su q, minutos y
       fracción por fuente dentro de la distribución simulada, con n; aviso si cae fuera de 5-95.
-- [ ] 4.6 Robustez del etiquetado: usar las dos pasadas como perturbación.
+- [x] 4.6 Robustez del etiquetado: usar las dos pasadas como perturbación.
       *Acepta:* correr el modelo con cada pasada de etiquetas y reportar la diferencia máxima de p
       por arquetipo y por unidad en `07_modelo.json`; test con `mini`.
 
 ## Fase 5: Distribución
 
-- [ ] 5.1 `scripts/empaquetar_kit.sh` → `dist/kit_analisis_profesor.zip` (protocolo, `ap.py`,
+- [x] 5.1 `scripts/empaquetar_kit.sh` → `dist/kit_analisis_profesor.zip` (protocolo, `ap.py`,
       `src`, plantillas; sin legacy ni tests), y un GitHub Action que lo publica como release en
       cada tag `v*`. (El script ya existe; falta el Action.)
       *Acepta:* workflow `release.yml` en tags `v*` con `permissions: contents: write`, que corre
       pytest, empaqueta y sube el zip; el zip incluye `distribucion/`.
-- [ ] 5.2 **Claude Skill**: `distribucion/claude-skill/SKILL.md`, que apunta al protocolo, más
+- [x] 5.2 **Claude Skill**: `distribucion/claude-skill/SKILL.md`, que apunta al protocolo, más
       los scripts. Se sube a Claude.ai como skill personalizada.
       *Acepta:* frontmatter válido (`name`, `description`), sin API keys, test que valida que los
       archivos que cita existen en el kit.
-- [ ] 5.3 **Custom GPT** y **Gem**: `distribucion/chatgpt.md` y `distribucion/gemini.md` con las
+- [x] 5.3 **Custom GPT** y **Gem**: `distribucion/chatgpt.md` y `distribucion/gemini.md` con las
       instrucciones del sistema y qué archivos cargar como conocimiento.
       *Acepta:* cada instrucción cabe en el límite de la plataforma (8000 caracteres GPT) y lo
       comprueba un test.
-- [ ] 5.4 Workflow `/analizar` de Antigravity y comando de Claude Code (`.claude/commands`).
+- [x] 5.4 Workflow `/analizar` de Antigravity y comando de Claude Code (`.claude/commands`).
       (El de Antigravity ya existe en `.agents/workflows/analizar.md`.)
       *Acepta:* `.claude/commands/analizar.md` que remite a `PROTOCOLO.md` sin duplicarlo.
 
@@ -615,5 +619,10 @@ hace merge y marca las casillas (los implementadores **no** editan este archivo,
 | A: entrada | U.10.1, U.10.2, U.10.3, U.10.4, 3.4, 3.2, 3.3 | `ingesta`, `segmentacion`, `pdf`, `arquetipos`, `similitud` |
 | B: modelo y salidas | U.10.5, U.10.7, U.10.8, U.10.6, U.10.9, 4.1, 4.4, 4.2, 4.5, 4.6 | `modelo`, `dificultad`, `ficha`, `enunciados`, `acuerdo`, `procedencia` |
 | C: distribución (tras A y B) | 5.1, 5.2, 5.3, 5.4, U.11; luego U.12 (orquestador) | `scripts/`, `.github/`, `distribucion/`, `docs/` |
+
+Resultado (2026-12-10): carriles A, B y C cerrados con los PRs #59-#81 (más U.10.7.1 en #80:
+`p_al_menos_uno` para evaluar con arquetipos repetidos). Pendientes del dueño: correr
+`pytest -m real` en su laptop (U.3/U.10.4 con estmat, 3.2 con SD-II, 4.2 recencia con estmat) y
+subir la skill, el GPT y el Gem (5.2, 5.3) a sus plataformas.
 
 Quedan fuera del cierre: Fase 2 (la hace el dueño en los chats), 6.1, 6.2 y Fase 7.
