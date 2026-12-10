@@ -69,6 +69,12 @@ def main(argv: list[str] | None = None) -> int:
         help="quita LaTeX estructural y muletillas de examen en inglés antes de comparar",
     )
     s_sim.add_argument(
+        "--fusion",
+        action="store_true",
+        help="además funde TF-IDF, MinHash y fórmulas con control BH -> 04_similitud_fusion.json",
+    )
+    s_sim.add_argument("--alfa", type=float, default=0.05, help="FDR de --fusion (defecto 0.05)")
+    s_sim.add_argument(
         "--formulas",
         action="store_true",
         help="además compara las fórmulas LaTeX por estructura -> 04_similitud_formulas.json",
@@ -290,6 +296,19 @@ def main(argv: list[str] | None = None) -> int:
                 if ent["mas_parecidos"]:
                     m = ent["mas_parecidos"][0]
                     print(f"  {qid} -> {m['id']} ({m['similitud']:.3f}) [{m['metodo']}]")
+        if a.fusion:
+            from analisis_profesor.fusion_similitud import calcular_fusion
+
+            rz = calcular_fusion(a.materia, alfa=a.alfa)
+            print(
+                f"Fusión TF-IDF + MinHash + fórmulas ({rz['n_hipotesis']} comparaciones, "
+                f"FDR={rz['alfa_fdr']}, nula={rz['n_nula']}): "
+                f"{rz['n_significativos']} significativas en "
+                f"trabajo/{a.materia}/04_similitud_fusion.json"
+            )
+            for qid, ent in rz["preguntas_examen"].items():
+                for m in ent["significativos"]:
+                    print(f"  {qid} ~ {m['id']} (q_BH={m['q_bh']:.4f})")
         return 0
     if a.cmd == "sugerir-arquetipos":
         ruta_items = Path("trabajo") / a.materia / "03_items.jsonl"
