@@ -56,6 +56,11 @@ def main(argv: list[str] | None = None) -> int:
     s_ingesta.add_argument("--materia", "-m", default="", help="id corto para trabajo/<id>/")
     s_items = sub.add_parser("items", help="02_texto/*.md -> 03_items.jsonl")
     s_items.add_argument("materia", help="id de la materia en trabajo/<id>/")
+    s_chq = sub.add_parser(
+        "chequear-transcripcion",
+        help="02_texto/*.md: LaTeX balanceado, puntos, numeración continua y [ilegible]",
+    )
+    s_chq.add_argument("materia", help="id de la materia en trabajo/<id>/")
     s_sim = sub.add_parser("similitud", help="03_items.jsonl -> 04_similitud.json")
     s_sim.add_argument("materia", help="id de la materia en trabajo/<id>/")
     s_arq = sub.add_parser(
@@ -223,6 +228,22 @@ def main(argv: list[str] | None = None) -> int:
             f"Total: {len(etiquetables)} ítems etiquetables en trabajo/{a.materia}/03_items.jsonl"
         )
         return 0
+    if a.cmd == "chequear-transcripcion":
+        from analisis_profesor.transcripcion import chequear_transcripcion
+
+        try:
+            res = chequear_transcripcion(a.materia)
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        for h in res["hallazgos"]:
+            marca = "ERROR" if h["severidad"] == "error" else "aviso"
+            print(f"  [{marca}] {h['documento']} ({h['codigo']}) {h['ubicacion']}: {h['detalle']}")
+        print(
+            f"Chequeo de {res['documentos']} documentos en trabajo/{a.materia}/02_texto/: "
+            f"{res['errores']} errores, {res['avisos']} avisos."
+        )
+        return 1 if res["errores"] else 0
     if a.cmd == "similitud":
         ruta_items = Path("trabajo") / a.materia / "03_items.jsonl"
         if not ruta_items.is_file():
