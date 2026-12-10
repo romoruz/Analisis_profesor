@@ -7,6 +7,7 @@ import math
 import random
 import re
 import statistics
+from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict
@@ -92,6 +93,25 @@ def _norm_vector(d: Mapping[str, float], k_lista: Sequence[str], *, usar_np: boo
     if usar_np and np is not None:
         return np.array(normed, dtype=float)
     return normed
+
+
+def _cdf_numpy(pesos: Sequence[float]) -> list[float]:
+    """CDF normalizada idéntica a la que `Generator.choice(p=...)` construye internamente.
+
+    NumPy hace `cdf = p.cumsum(); cdf /= cdf[-1]` y luego `cdf.searchsorted(u, side="right")`
+    con un único `u = rng.random()`. Replicarlo con `itertools.accumulate` (suma secuencial
+    en doble precisión, igual que `cumsum`) y `bisect_right` da el mismo índice con el mismo
+    consumo del generador, sin la sobrecarga de validación de `choice` (U.10.8).
+    """
+    acum = list(itertools.accumulate(pesos))
+    total = acum[-1]
+    return [a / total for a in acum]
+
+
+def cdfs_theta(th_m, th_n) -> tuple[list[float], list[float]]:
+    """CDF de `th_m` y `th_n` para el muestreo por CDF del camino NumPy."""
+    cdf_m = _cdf_numpy(th_m.tolist())
+    return cdf_m, (cdf_m if th_n is th_m else _cdf_numpy(th_n.tolist()))
 
 
 def _crear_rng(semilla: int, *, usar_numpy: bool | None = None):
@@ -211,11 +231,15 @@ def _preparar_contexto_simulacion(
         "alpha_m": alpha_m,
         "alpha_n": alpha_n,
         "np_probs": np_probs,
+        "np_cdf": _cdf_numpy(np_probs.tolist()) if usar_np else None,
+        "nv_lista": [int(v) for v in p["Nv"]],
+        "t_lista": [float(v) for v in p["T"]],
         "cob": cob,
         "kappa": kappa_val,
         "lo": lo,
         "hi": hi,
         "una_dem": cfg.get("una_demostracion", True),
+        "max_rep": max(1, int(cfg.get("max_por_arquetipo", 1))),
         "dem": p["dem"],
         "beta_dem": dem_cfg.get("beta"),
         "pi_molde": cfg["pi_molde"],
@@ -272,15 +296,24 @@ def _intentar_examen_bajo_theta(
     p_mol: float,
     *,
     q_dem_fijo: float | None = None,
+    cdfs: tuple[list[float], list[float]] | None = None,
 ) -> tuple[list[int] | None, float]:
-    """Intenta sortear un examen aceptado bajo `(th_m, th_n, p_mol)`."""
+    """Intenta sortear un examen aceptado bajo `(th_m, th_n, p_mol)`.
+
+    `cdfs = (cdf_m, cdf_n)` (solo camino NumPy) permite reutilizar las CDF cuando `theta`
+    queda fijo en varias llamadas (bloques de `_simular_bloques_y_grupos`).
+    """
     p = ctx["p"]
     k_lista = ctx["K"]
     usar_np = ctx["usar_np"]
     dem_indices = ctx["dem"]
     una_dem = ctx["una_dem"]
+    max_rep = ctx["max_rep"]
 
-    n_preg = int(rng.choice(p["Nv"], p=ctx["np_probs"]))
+    if usar_np:
+        n_preg = ctx["nv_lista"][bisect_right(ctx["np_cdf"], rng.random())]
+    else:
+        n_preg = int(rng.choice(p["Nv"], p=ctx["np_probs"]))
     elig: list[int] = list(ctx["obligatorios_idx"])
     if len(elig) > n_preg:
         return None, 0.0
@@ -301,26 +334,53 @@ def _intentar_examen_bajo_theta(
             if usar_np:
                 w = th[dem_candidatos]
                 w_norm = w / w.sum()
+                elig.append(dem_candidatos[bisect_right(_cdf_numpy(w_norm.tolist()), rng.random())])
             else:
                 w = [th[idx] for idx in dem_candidatos]
                 sw = sum(w)
                 w_norm = [v / sw for v in w]
-            elig.append(dem_candidatos[int(rng.choice(len(w), p=w_norm))])
+                elig.append(dem_candidatos[int(rng.choice(len(w), p=w_norm))])
 
     intentos = 0
-    while len(elig) < n_preg and intentos < 100:
-        intentos += 1
-        th = th_n if rng.random() < p_mol else th_m
-        j = int(rng.choice(len(k_lista), p=th))
-        if j in elig:
-            continue
-        if j in dem_indices and any(e in dem_indices for e in elig) and una_dem:
-            continue
-        elig.append(j)
+    if usar_np:
+        # Camino NumPy (U.10.8): mismo flujo del generador que `rng.choice(p=th)` pero con CDF
+        # propia, calculada una vez por theta y solo si hace falta.
+        random = rng.random
+        cdf_m, cdf_n = cdfs if cdfs is not None else cdfs_theta(th_m, th_n)
+        while len(elig) < n_preg and intentos < 100:
+            intentos += 1
+            cdf = cdf_n if random() < p_mol else cdf_m
+            j = bisect_right(cdf, random())
+            if max_rep == 1:
+                if j in elig:
+                    continue
+            elif elig.count(j) >= max_rep:
+                continue
+            if j in dem_indices and una_dem and any(e in dem_indices for e in elig):
+                continue
+            elig.append(j)
+    else:
+        while len(elig) < n_preg and intentos < 100:
+            intentos += 1
+            th = th_n if rng.random() < p_mol else th_m
+            j = int(rng.choice(len(k_lista), p=th))
+            if max_rep == 1:
+                if j in elig:
+                    continue
+            elif elig.count(j) >= max_rep:
+                continue
+            if j in dem_indices and any(e in dem_indices for e in elig) and una_dem:
+                continue
+            elig.append(j)
     if len(elig) < n_preg:
         return None, q_usado
 
-    tiempo_total = float(p["T"][elig].sum()) if usar_np else sum(p["T"][j] for j in elig)
+    if usar_np and len(elig) >= 8:
+        # `ndarray.sum` suma por bloques desde 8 elementos: se conserva para igualar el redondeo.
+        tiempo_total = float(p["T"][elig].sum())
+    else:
+        t_lista = ctx["t_lista"]
+        tiempo_total = sum(map(t_lista.__getitem__, elig))
     if not (ctx["lo"] <= tiempo_total <= ctx["hi"]):
         return None, q_usado
 
@@ -433,6 +493,7 @@ def _simular_bloques_y_grupos(
             th_m, th_n, p_mol = _sortear_theta(ctx, rng)
             elig_1, q_bloque = _intentar_examen_bajo_theta(ctx, rng, th_m, th_n, p_mol)
 
+        cdfs = cdfs_theta(th_m, th_n) if usar_np else None
         conteo = [0] * m
         for j in elig_1:
             conteo[j] += 1
@@ -442,7 +503,7 @@ def _simular_bloques_y_grupos(
         while aceptados < tam_bloque and intentos < max_intentos:
             intentos += 1
             elig, _ = _intentar_examen_bajo_theta(
-                ctx, rng, th_m, th_n, p_mol, q_dem_fijo=q_bloque
+                ctx, rng, th_m, th_n, p_mol, q_dem_fijo=q_bloque, cdfs=cdfs
             )
             if elig is not None:
                 aceptados += 1
@@ -486,7 +547,7 @@ def _simula_con_grupos(
     usar_np = np is not None and not isinstance(rng, _RngPuro)
     ctx = _preparar_contexto_simulacion(cfg, beta=beta, rho=rho, kappa=kappa, usar_np=usar_np)
     k_lista = ctx["K"]
-    cuenta = np.zeros(len(k_lista)) if usar_np else [0.0] * len(k_lista)
+    cuenta = [0.0] * len(k_lista)  # lista: contar en Python es más barato que ndarray (U.10.8)
     cuenta_g = [0.0] * len(grupos_idx)
     ex: list[list[str]] = []
     acc = 0
@@ -500,11 +561,8 @@ def _simula_con_grupos(
         if elig is None:
             continue
         acc += 1
-        if usar_np:
-            cuenta[elig] += 1
-        else:
-            for j in elig:
-                cuenta[j] += 1.0
+        for j in elig:
+            cuenta[j] += 1.0  # cuenta cada repetición (max_por_arquetipo > 1)
         for gi, gset in enumerate(grupos_idx):
             if any(j in gset for j in elig):
                 cuenta_g[gi] += 1.0
@@ -518,7 +576,7 @@ def _simula_con_grupos(
             f"aceptados tras {intentos} intentos."
         )
 
-    probs = cuenta / R if usar_np else [c / R for c in cuenta]
+    probs = np.array(cuenta) / R if usar_np else [c / R for c in cuenta]
     probs_g = [c / R for c in cuenta_g]
     return probs, ex, probs_g, acc, intentos
 
@@ -615,6 +673,14 @@ def corre(
     tasa_acept = n_acc / n_intentos if n_intentos > 0 else 0.0
     lo_min, hi_min = float(cfg["ventana"][0]), float(cfg["ventana"][1])
     avisos_modelo: list[str] = []
+    max_rep = max(1, int(cfg.get("max_por_arquetipo", 1)))
+    q_imposibles = sorted(int(q) for q in cfg["N"] if int(q) > len(k_lista) * max_rep)
+    if q_imposibles:
+        avisos_modelo.append(
+            f"Tamaños de examen q = {q_imposibles} superan |K| = {len(k_lista)} × "
+            f"max_por_arquetipo = {max_rep}: nunca se aceptan; "
+            "sube `[modelo] max_por_arquetipo` en materia.toml."
+        )
     if tasa_acept < 0.05:
         avisos_modelo.append(
             f"Tasa de aceptación baja ({tasa_acept:.1%}, {n_acc}/{n_intentos} intentos) "
@@ -752,7 +818,7 @@ def _balancea(
     k_lista = list(p)
     if np is not None and not isinstance(rs, _RngPuro):
         objetivo = np.array([n * p[k] for k in k_lista])
-        mat = np.array([[k in e for k in k_lista] for e in pool], float)
+        mat = np.array([[e.count(k) for k in k_lista] for e in pool], float)
         mejor: list[int] | None = None
         perdida = float(np.inf)
         for _ in range(intentos):
@@ -764,7 +830,7 @@ def _balancea(
         return [pool[i] for i in mejor], perdida
 
     objetivo_py = [n * float(p[k]) for k in k_lista]
-    mat_py = [[1.0 if k in e else 0.0 for k in k_lista] for e in pool]
+    mat_py = [[float(e.count(k)) for k in k_lista] for e in pool]
     mejor_py: list[int] | None = None
     perdida_py = float("inf")
     m_k = len(k_lista)
@@ -1282,6 +1348,8 @@ def construir_cfg_desde_etiquetas(
         "beta": float(modelo_cfg.get("beta", 6.0)),
         "suavizado": float(modelo_cfg.get("suavizado", 0.3)),
     }
+    if int(modelo_cfg.get("max_por_arquetipo", 1)) > 1:
+        cfg_salida["max_por_arquetipo"] = int(modelo_cfg["max_por_arquetipo"])
     if ob_cfg or al_cfg or a_lo_mas_cfg or pts_cfg:
         cfg_salida["restricciones"] = restricciones_out
     if grupos_out:

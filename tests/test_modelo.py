@@ -668,3 +668,178 @@ def test_final_acumulativo_pesa_cada_parcial_por_igual():
     out_p1, _ = construir_cfg_desde_etiquetas(cfg_p1, etiquetas)
     assert out_p1["molde"] == {"A": 12, "B": 4}
 
+
+
+def _cfg_seis_arquetipos(n: dict[int, float], **extra) -> dict:
+    letras = "ABCDEF"
+    cfg = {
+        "arquetipos": {k: (f"Tipo {k}", 20) for k in letras},
+        "material": {k: 1.0 for k in letras},
+        "molde": {},
+        "pi_molde": (1, 1),
+        "rotacion": [],
+        "rho": 0.6,
+        "N": n,
+        "ventana": (60, 400),
+        "beta": 6,
+        "suavizado": 1.0,
+    }
+    cfg.update(extra)
+    return cfg
+
+
+def test_max_por_arquetipo_default_identico_y_q_mayor_que_K_se_acepta():
+    """U.10.7: q = 9 con 6 arquetipos solo se acepta si se permiten repetidos."""
+    from analisis_profesor.modelo import (
+        _crear_rng,
+        _intentar_examen_bajo_theta,
+        _preparar_contexto_simulacion,
+        _sortear_theta,
+        corre,
+    )
+
+    def tasa_q9(cfg: dict, n_intentos: int = 600) -> float:
+        ctx = _preparar_contexto_simulacion(cfg, usar_np=True)
+        rng = _crear_rng(7, usar_numpy=True)
+        acc = 0
+        for _ in range(n_intentos):
+            th_m, th_n, p_mol = _sortear_theta(ctx, rng)
+            elig, _ = _intentar_examen_bajo_theta(ctx, rng, th_m, th_n, p_mol)
+            if elig is not None:
+                acc += 1
+                assert len(elig) == 9
+                assert max(elig.count(j) for j in set(elig)) <= cfg.get("max_por_arquetipo", 1)
+        return acc / n_intentos
+
+    assert tasa_q9(_cfg_seis_arquetipos({9: 1.0})) == 0.0
+    assert tasa_q9(_cfg_seis_arquetipos({9: 1.0}, max_por_arquetipo=2)) > 0.0
+
+    # Default explícito (1) == sin la clave: mismas salidas con la misma semilla.
+    cfg_def = _cfg_seis_arquetipos({4: 0.6, 5: 0.4})
+    r0 = corre(cfg_def, R=2000, R_rejilla=0, semilla=11, malla=None, incluir_intervalos=False)
+    r1 = corre(
+        {**cfg_def, "max_por_arquetipo": 1},
+        R=2000,
+        R_rejilla=0,
+        semilla=11,
+        malla=None,
+        incluir_intervalos=False,
+    )
+    assert r0 == r1
+    assert r0["avisos_modelo"] == []
+
+    # Mezcla {4, 9}: con max=1 q=9 no entra (aviso); con max=2 sí y las p suman E[q].
+    mezcla = _cfg_seis_arquetipos({4: 0.5, 9: 0.5})
+    r_1 = corre(mezcla, R=2000, R_rejilla=0, semilla=3, malla=None, incluir_intervalos=False)
+    assert any("q = [9]" in a for a in r_1["avisos_modelo"])
+    assert abs(sum(r_1["p_base"].values()) - 4.0) < 0.01  # solo q=4 (p_base a 3 decimales)
+
+    r_2 = corre(
+        {**mezcla, "max_por_arquetipo": 2},
+        R=4000,
+        R_rejilla=0,
+        semilla=3,
+        malla=None,
+        incluir_intervalos=True,
+        n_bloques_ic=40,
+        tam_bloque_ic=20,
+    )
+    assert not any("q = [9]" in a for a in r_2["avisos_modelo"])
+    # Entran exámenes de q = 9 (E[q] > 4); la aceptación de q = 9 es baja pero > 0 porque los
+    # sorteos con theta concentrada no llenan 9 lugares dentro de los 100 intentos del lazo.
+    assert sum(r_2["p_base"].values()) > 4.05
+    for k in r_2["K"]:
+        assert r_2["p_q05"][k] <= r_2["p_base"][k] <= r_2["p_q95"][k]
+
+
+def test_max_por_arquetipo_en_materia_toml_y_sorteos(tmp_path: Path):
+    from analisis_profesor.config import leer_config_materia
+    from analisis_profesor.modelo import sortea
+
+    carpeta = tmp_path / "rep"
+    carpeta.mkdir()
+    base_toml = "\n".join(
+        [
+            'id = "rep"',
+            'nombre = "Repetidos"',
+            'profesor = "Test"',
+            'semestre = "2026-II"',
+            "",
+            "[objetivo]",
+            'parcial = "P1"',
+            "",
+            "[formato]",
+            'preguntas = { "9" = 1.0 }',
+            "minutos = [100, 400]",
+            "",
+            "[arquetipos]",
+            *[f'{k} = ["Tema {k}", 20]' for k in "ABCDEF"],
+            "",
+            "[modelo]",
+        ]
+    )
+    (carpeta / "materia.toml").write_text(base_toml + "\nmax_por_arquetipo = 2\n", encoding="utf-8")
+    assert leer_config_materia(carpeta)["modelo"]["max_por_arquetipo"] == 2
+    (carpeta / "materia.toml").write_text(base_toml + "\nsemilla = 1\n", encoding="utf-8")
+    assert leer_config_materia(carpeta)["modelo"]["max_por_arquetipo"] == 1
+    (carpeta / "materia.toml").write_text(base_toml + "\nmax_por_arquetipo = 0\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="max_por_arquetipo"):
+        leer_config_materia(carpeta)
+
+    cfg = _cfg_seis_arquetipos({9: 1.0}, max_por_arquetipo=2)
+    sorteos = sortea(cfg, 3, 5)
+    assert len(sorteos) == 3
+    for s in sorteos:
+        arqs = [q["arquetipo"] for q in s["preguntas"]]
+        assert len(arqs) == 9
+        assert all(arqs.count(k) <= 2 for k in set(arqs))
+        assert s["minutos"] == 180
+
+
+@pytest.mark.parametrize("usar_numpy", [True, False])
+def test_p_base_cuenta_repetidos_como_preguntas_esperadas(usar_numpy: bool):
+    """Con repetidos, sum(p_base) = media de preguntas por examen (en ambos caminos)."""
+    from analisis_profesor.modelo import _crear_rng, simula
+
+    cfg = _cfg_seis_arquetipos({7: 1.0}, max_por_arquetipo=2)
+    rng = _crear_rng(5, usar_numpy=usar_numpy)
+    probs, ex = simula(cfg, 300, rng, guardar=True)
+    assert all(len(e) == 7 for e in ex)
+    assert any(len(set(e)) < 7 for e in ex)  # hay exámenes con tipos repetidos
+    assert abs(sum(float(v) for v in probs) - 7.0) < 1e-9
+
+
+def test_muestreo_por_cdf_igual_a_generator_choice_con_mismo_flujo():
+    """U.10.8: bisect sobre la CDF reproduce `Generator.choice(p=...)` y consume 1 uniforme."""
+    from bisect import bisect_right
+
+    import numpy as np
+
+    from analisis_profesor.modelo import _cdf_numpy
+
+    base = np.random.default_rng(123)
+    for k in (2, 6, 10, 15):
+        for _ in range(20):
+            p = base.dirichlet(np.full(k, 0.7))
+            cdf = _cdf_numpy(p.tolist())
+            semilla = int(base.integers(1 << 30))
+            r1 = np.random.default_rng(semilla)
+            r2 = np.random.default_rng(semilla)
+            for _ in range(200):
+                esperado = int(r1.choice(k, p=p))
+                obtenido = bisect_right(cdf, r2.random())
+                assert obtenido == esperado
+            # Mismo estado final: ambos consumieron exactamente un uniforme por sorteo.
+            assert r1.bit_generator.state == r2.bit_generator.state
+
+
+def test_modelo_numpy_y_puro_concuerdan_tras_muestreo_por_cdf():
+    """El camino NumPy sigue siendo el de `legacy/` (ver `test_regresion_exacta_legacy_...`)
+    y las estimaciones del camino Python puro coinciden con él dentro del error MC."""
+    from analisis_profesor.modelo import corre
+
+    cfg = _cfg_seis_arquetipos({4: 1.0})
+    a = corre(cfg, R=20_000, R_rejilla=0, semilla=2026, malla=None, usar_numpy=True)
+    b = corre(cfg, R=20_000, R_rejilla=0, semilla=2026, malla=None, usar_numpy=False)
+    for k in a["K"]:
+        assert abs(a["p_base"][k] - b["p_base"][k]) < 0.03

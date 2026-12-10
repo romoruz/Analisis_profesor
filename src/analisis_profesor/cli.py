@@ -64,6 +64,11 @@ def main(argv: list[str] | None = None) -> int:
     s_sim = sub.add_parser("similitud", help="03_items.jsonl -> 04_similitud.json")
     s_sim.add_argument("materia", help="id de la materia en trabajo/<id>/")
     s_sim.add_argument(
+        "--limpiar-latex",
+        action="store_true",
+        help="quita LaTeX estructural y muletillas de examen en inglés antes de comparar",
+    )
+    s_sim.add_argument(
         "--formulas",
         action="store_true",
         help="además compara las fórmulas LaTeX por estructura -> 04_similitud_formulas.json",
@@ -256,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         from analisis_profesor.similitud import calcular_similitud
 
-        res = calcular_similitud(a.materia)
+        res = calcular_similitud(a.materia, limpiar_latex=a.limpiar_latex)
         lb = res["linea_base"]
         print(
             f"Línea base material (n_pares={lb['n_pares']}): "

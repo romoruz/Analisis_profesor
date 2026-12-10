@@ -94,6 +94,26 @@ def test_q3_sin_q2(trabajo: Path):
     assert "faltan preguntas: 2" in num["detalle"]
 
 
+def test_tarea_con_ejercicios_sueltos_3_5_7_es_solo_aviso(trabajo: Path):
+    ruta = trabajo / "mini" / "02_texto" / "T3.md"
+    ruta.write_text(
+        "# Mini - Tarea 3 - 2026-09-01\ntipo: tarea\n\n"
+        + "\n".join(f"## Ejercicio {n}\nEnunciado ${n}$ del libro.\n" for n in (3, 5, 7)),
+        encoding="utf-8",
+    )
+    res = chequear_transcripcion("mini", raiz_trabajo=trabajo)
+    assert res["errores"] == 0 and res["avisos"] == 1
+    h = res["hallazgos"][0]
+    assert (h["documento"], h["codigo"], h["severidad"]) == ("T3", "numeracion", "aviso")
+    assert "faltan ejercicios: 1, 2, 4, 6" in h["detalle"]
+    assert main(["chequear-transcripcion", "mini"]) == 0
+    # Repetido sí es error, también en tareas.
+    ruta.write_text(ruta.read_text(encoding="utf-8") + "\n## Ejercicio 5\nOtra vez.\n", "utf-8")
+    res = chequear_transcripcion("mini", raiz_trabajo=trabajo)
+    assert res["errores"] == 1 and "Ejercicio 5 repetida" in res["hallazgos"][0]["detalle"]
+    assert main(["chequear-transcripcion", "mini"]) == 1
+
+
 def test_numeracion_repetida_e_incisos_fuera_de_orden(trabajo: Path):
     _editar(trabajo, P1, "## Pregunta 2 (2.5 puntos)", "## Pregunta 1 (2.5 puntos)")
     _editar(trabajo, "T1.md", "### a)", "### b)")
