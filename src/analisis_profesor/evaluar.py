@@ -160,6 +160,14 @@ def _fecha_prediccion(pred: Mapping[str, Any]) -> str:
     return ""
 
 
+def _leer_p_presencia(pred: Mapping[str, Any]) -> dict[str, float] | None:
+    """`p_al_menos_uno` de la predicción (solo existe con `max_por_arquetipo > 1`)."""
+    crudo = pred.get("p_al_menos_uno")
+    if not isinstance(crudo, Mapping) or not crudo:
+        return None
+    return {str(k): float(v) for k, v in crudo.items()}
+
+
 def _p_unidad_desde_arquetipos(p_base: Mapping[str, float], arqs_u: Sequence[str]) -> float:
     prod = 1.0
     for k in arqs_u:
@@ -175,12 +183,19 @@ def _evaluar_una_prediccion(
     *,
     p_grupos_pred: Mapping[str, Mapping[str, Any]] | None = None,
     esp_unidades_override: Mapping[str, float] | None = None,
+    p_presencia: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Calcula Brier por arquetipo, Brier por unidad y error absoluto por unidad (Brier 1950)."""
+    """Calcula Brier por arquetipo, Brier por unidad y error absoluto por unidad (Brier 1950).
+
+    `p_presencia` (U.10.7.1) es la probabilidad de que el arquetipo aparezca al menos una vez;
+    con `max_por_arquetipo > 1`, `p_base` es un número esperado de preguntas (puede pasar de 1) y
+    no sirve como probabilidad en el Brier. Sin ella se usa `p_base` como siempre.
+    """
+    p_pres = p_base if p_presencia is None else {**p_base, **p_presencia}
     k_lista = sorted(p_base)
     obs_arqs = Counter(str(q["arquetipo"]) for q in preguntas if q.get("arquetipo"))
     briers_a = [
-        (float(p_base[k]) - (1.0 if obs_arqs.get(k, 0) >= 1 else 0.0)) ** 2
+        (float(p_pres[k]) - (1.0 if obs_arqs.get(k, 0) >= 1 else 0.0)) ** 2
         for k in k_lista
     ]
     brier_arq = (sum(briers_a) / len(briers_a)) if briers_a else 0.0
@@ -205,7 +220,7 @@ def _evaluar_una_prediccion(
         if p_grupos_pred and nom_u in p_grupos_pred and "p_base" in p_grupos_pred[nom_u]:
             p_u = float(p_grupos_pred[nom_u]["p_base"])
         else:
-            p_u = _p_unidad_desde_arquetipos(p_base, arqs_list)
+            p_u = _p_unidad_desde_arquetipos(p_pres, arqs_list)
         y_u = 1.0 if obs_n >= 1 else 0.0
         brier_u_val = (p_u - y_u) ** 2
         err_abs = abs(esp_n - float(obs_n))
@@ -379,7 +394,9 @@ def evaluar_prediccion(
         for nom_c, info_c in corridas_raw.items():
             p_c = {str(k): float(v) for k, v in (info_c.get("p_base") or {}).items()}
             u_c = mapa_u.get(nom_c) or unidades_cfg
-            m_c = _evaluar_una_prediccion(p_c, u_c, preguntas)
+            m_c = _evaluar_una_prediccion(
+                p_c, u_c, preguntas, p_presencia=_leer_p_presencia(info_c)
+            )
             bu_c, bf_c, sf_c = _baselines_para_esquema(
                 sorted(p_c), u_c, preguntas, frec_previa, n_preg
             )
@@ -400,7 +417,11 @@ def evaluar_prediccion(
             for k, v in (next(iter(corridas_raw.values())).get("p_base") or {}).items()
         }
         cons = _evaluar_una_prediccion(
-            p_ref, u_ref, preguntas, esp_unidades_override=esp_u_media or None
+            p_ref,
+            u_ref,
+            preguntas,
+            esp_unidades_override=esp_u_media or None,
+            p_presencia=_leer_p_presencia(next(iter(corridas_raw.values()))),
         )
         cons["n_corridas"] = len(corridas_res)
         cons["brier_arquetipos"] = round(
@@ -441,6 +462,7 @@ def evaluar_prediccion(
             unidades_cfg,
             preguntas,
             p_grupos_pred=pred.get("p_grupos") or {},
+            p_presencia=_leer_p_presencia(pred),
         )
         k_referencia = sorted(set(p_base) | set(cfg.get("arquetipos") or {}))
         base_unif, base_frec, sin_frec = _baselines_para_esquema(

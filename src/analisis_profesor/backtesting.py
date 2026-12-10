@@ -356,11 +356,17 @@ def backtesting_materia(
             incluir_intervalos=False,
         )
 
-        p_mod = {k: float(res_m["p_base"][k]) for k in k_lista}
+        p_esp = {k: float(res_m["p_base"][k]) for k in k_lista}
         mu_mod = {
-            str(u): sum(p_mod[str(a)] for a in arqs if str(a) in k_set)
+            str(u): sum(p_esp[str(a)] for a in arqs if str(a) in k_set)
             for u, arqs in unidades.items()
         }
+        # U.10.7.1: con `max_por_arquetipo > 1` el Brier/log score usan la probabilidad de
+        # aparecer al menos una vez; `p_base` (preguntas esperadas) solo alimenta el MAE por unidad.
+        if res_m.get("p_al_menos_uno"):
+            p_mod = {k: float(res_m["p_al_menos_uno"][k]) for k in k_lista}
+        else:
+            p_mod = p_esp
         preds: dict[str, tuple[dict[str, float], dict[str, float]]] = {
             "modelo": (p_mod, mu_mod),
             **_predicciones_baselines(k_lista, unidades, prev_ex, n_esp),

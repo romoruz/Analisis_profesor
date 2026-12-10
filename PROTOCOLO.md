@@ -263,7 +263,9 @@ máximo una vez por examen simulado (`[modelo] max_por_arquetipo = 1`), así que
 mayor que el número de arquetipos nunca se acepta (`07_modelo.json` lo avisa en `avisos_modelo`).
 Si el examen real repite tipos de pregunta (finales largos), define arquetipos más finos o sube
 `max_por_arquetipo` en `materia.toml`; con valor > 1, `p_base` de un arquetipo es el **número
-esperado de preguntas** de ese tipo por examen (puede superar 1), no una probabilidad.
+esperado de preguntas** de ese tipo por examen (puede superar 1), no una probabilidad. Con valor > 1, `07_modelo.json` trae además `p_al_menos_uno` (fracción de exámenes
+simulados donde el arquetipo aparece al menos una vez), que es la que usan `evaluar` y `backtesting`
+para Brier y log score; el error en preguntas por unidad sigue usando `p_base`.
 
 ## 7. Banco de ejercicios (tú) + verificación [script]
 

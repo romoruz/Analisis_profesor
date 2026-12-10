@@ -264,3 +264,39 @@ def test_4_4_modelo_con_fecha_por_cli_y_fecha_invalida(
     for mala in ("01/05/2026", "2026-13-40"):
         with pytest.raises(ValueError, match="fecha_prediccion|month|day"):
             calcular_modelo("mini", raiz_trabajo=raiz, n_simulaciones=300, fecha_prediccion=mala)
+
+
+def test_u10_7_1_evaluar_usa_p_al_menos_uno_para_brier_y_p_base_para_el_mae(
+    mini_dir: Path, tmp_path: Path
+):
+    from analisis_profesor.evaluar import evaluar_prediccion
+
+    raiz = _preparar_mini_para_evaluar(mini_dir, tmp_path)
+    # P1_2026-04-15 en mini tiene arquetipos B, D, E, F (A y C ausentes).
+    p_base = {"A": 1.6, "B": 1.5, "C": 0.7, "D": 1.2, "E": 0.9, "F": 1.1}  # preguntas esperadas
+    p_pres = {"A": 0.7, "B": 0.8, "C": 0.4, "D": 0.7, "E": 0.6, "F": 0.7}
+    base = {"materia": "mini", "examen": "P1_2026-04-15", "fecha_prediccion": "2026-04-14"}
+    con = tmp_path / "con.json"
+    con.write_text(json.dumps({**base, "p_base": p_base, "p_al_menos_uno": p_pres}), "utf-8")
+    sin = tmp_path / "sin.json"
+    sin.write_text(json.dumps({**base, "p_base": p_base}), "utf-8")
+
+    r_con = evaluar_prediccion("mini", "P1_2026-04-15", raiz_trabajo=raiz, ruta_prediccion=con)
+    y = {"A": 0, "B": 1, "C": 0, "D": 1, "E": 1, "F": 1}
+    brier_pres = sum((p_pres[k] - y[k]) ** 2 for k in y) / 6
+    brier_base = sum((p_base[k] - y[k]) ** 2 for k in y) / 6
+    assert r_con["metricas_modelo"]["brier_arquetipos"] == pytest.approx(brier_pres, abs=1e-6)
+    # Sin la clave se usa p_base como hoy.
+    r_sin = evaluar_prediccion("mini", "P1_2026-04-15", raiz_trabajo=raiz, ruta_prediccion=sin)
+    assert r_sin["metricas_modelo"]["brier_arquetipos"] == pytest.approx(brier_base, abs=1e-6)
+    # Error en preguntas por unidad: siempre con las esperadas (p_base), también con la clave.
+    for u, arqs in (("u_ab", "AB"), ("u_cd", "CD"), ("u_ef", "EF")):
+        esp = sum(p_base[k] for k in arqs)
+        assert r_con["metricas_modelo"]["error_preguntas_por_unidad"][u]["esperadas"] == (
+            pytest.approx(esp, abs=1e-3)
+        )
+    # Brier por unidad: P(al menos una) = 1 - prod(1 - p_pres) con la clave.
+    p_ab = 1 - (1 - p_pres["A"]) * (1 - p_pres["B"])
+    assert r_con["metricas_modelo"]["error_preguntas_por_unidad"]["u_ab"][
+        "p_al_menos_una"
+    ] == pytest.approx(p_ab, abs=1e-3)
