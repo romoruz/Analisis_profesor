@@ -753,6 +753,19 @@ def corre(
         q05, q95, medias_q = _cuantiles_muestras(q_muestras, len(k_lista), usar_np=usar_np)
         out["p_q05"] = {k: round(float(v), 3) for k, v in zip(k_lista, q05, strict=True)}
         out["p_q95"] = {k: round(float(v), 3) for k, v in zip(k_lista, q95, strict=True)}
+        # 4.1: el intervalo creíble 5-95 % siempre contiene la estimación puntual. Los cuantiles
+        # de las frecuencias por bloque pueden dejarla fuera en casos extremos (p cercana a 0 o 1);
+        # si pasa, se ensancha hasta `p_base` y se deja constancia en `ic_ajustados`.
+        ajustados = [
+            k
+            for k in k_lista
+            if not out["p_q05"][k] <= out["p_base"][k] <= out["p_q95"][k]
+        ]
+        for k in ajustados:
+            out["p_q05"][k] = min(out["p_q05"][k], out["p_base"][k])
+            out["p_q95"][k] = max(out["p_q95"][k], out["p_base"][k])
+        if ajustados:
+            out["ic_ajustados"] = ajustados
         out["p_muestras_media"] = {
             k: round(float(v), 3) for k, v in zip(k_lista, medias_q, strict=True)
         }
