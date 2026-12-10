@@ -216,6 +216,7 @@ def _preparar_contexto_simulacion(
         "lo": lo,
         "hi": hi,
         "una_dem": cfg.get("una_demostracion", True),
+        "max_rep": max(1, int(cfg.get("max_por_arquetipo", 1))),
         "dem": p["dem"],
         "beta_dem": dem_cfg.get("beta"),
         "pi_molde": cfg["pi_molde"],
@@ -279,6 +280,7 @@ def _intentar_examen_bajo_theta(
     usar_np = ctx["usar_np"]
     dem_indices = ctx["dem"]
     una_dem = ctx["una_dem"]
+    max_rep = ctx["max_rep"]
 
     n_preg = int(rng.choice(p["Nv"], p=ctx["np_probs"]))
     elig: list[int] = list(ctx["obligatorios_idx"])
@@ -312,7 +314,10 @@ def _intentar_examen_bajo_theta(
         intentos += 1
         th = th_n if rng.random() < p_mol else th_m
         j = int(rng.choice(len(k_lista), p=th))
-        if j in elig:
+        if max_rep == 1:
+            if j in elig:
+                continue
+        elif elig.count(j) >= max_rep:
             continue
         if j in dem_indices and any(e in dem_indices for e in elig) and una_dem:
             continue
@@ -615,6 +620,14 @@ def corre(
     tasa_acept = n_acc / n_intentos if n_intentos > 0 else 0.0
     lo_min, hi_min = float(cfg["ventana"][0]), float(cfg["ventana"][1])
     avisos_modelo: list[str] = []
+    max_rep = max(1, int(cfg.get("max_por_arquetipo", 1)))
+    q_imposibles = sorted(int(q) for q in cfg["N"] if int(q) > len(k_lista) * max_rep)
+    if q_imposibles:
+        avisos_modelo.append(
+            f"Tamaños de examen q = {q_imposibles} superan |K| = {len(k_lista)} × "
+            f"max_por_arquetipo = {max_rep}: nunca se aceptan; "
+            "sube `[modelo] max_por_arquetipo` en materia.toml."
+        )
     if tasa_acept < 0.05:
         avisos_modelo.append(
             f"Tasa de aceptación baja ({tasa_acept:.1%}, {n_acc}/{n_intentos} intentos) "
@@ -752,7 +765,7 @@ def _balancea(
     k_lista = list(p)
     if np is not None and not isinstance(rs, _RngPuro):
         objetivo = np.array([n * p[k] for k in k_lista])
-        mat = np.array([[k in e for k in k_lista] for e in pool], float)
+        mat = np.array([[e.count(k) for k in k_lista] for e in pool], float)
         mejor: list[int] | None = None
         perdida = float(np.inf)
         for _ in range(intentos):
@@ -764,7 +777,7 @@ def _balancea(
         return [pool[i] for i in mejor], perdida
 
     objetivo_py = [n * float(p[k]) for k in k_lista]
-    mat_py = [[1.0 if k in e else 0.0 for k in k_lista] for e in pool]
+    mat_py = [[float(e.count(k)) for k in k_lista] for e in pool]
     mejor_py: list[int] | None = None
     perdida_py = float("inf")
     m_k = len(k_lista)
@@ -1282,6 +1295,8 @@ def construir_cfg_desde_etiquetas(
         "beta": float(modelo_cfg.get("beta", 6.0)),
         "suavizado": float(modelo_cfg.get("suavizado", 0.3)),
     }
+    if int(modelo_cfg.get("max_por_arquetipo", 1)) > 1:
+        cfg_salida["max_por_arquetipo"] = int(modelo_cfg["max_por_arquetipo"])
     if ob_cfg or al_cfg or a_lo_mas_cfg or pts_cfg:
         cfg_salida["restricciones"] = restricciones_out
     if grupos_out:
