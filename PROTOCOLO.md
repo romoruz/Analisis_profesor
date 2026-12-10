@@ -104,6 +104,19 @@ Inciso a.
   importantes (teoremas, definiciones, ejemplos resueltos) con `## Tema` por sección.
 - Transcribe fielmente: no corrijas ni completes lo que no se lee; marca `[ilegible]`.
 
+Al terminar de transcribir, corre el chequeo automático (no sustituye releer, pero atrapa lo
+mecánico):
+
+```
+python ap.py chequear-transcripcion <id>
+```
+
+Revisa cada `02_texto/*.md`: LaTeX balanceado (`$`, llaves, `\left`/`\right`, `\begin`/`\end`),
+que los puntos de las preguntas sumen el total esperado (`puntos_total:` en la cabecera o
+`[formato]` de `materia.toml`), numeración continua de preguntas, ejercicios e incisos, y cuenta
+las marcas `[ilegible]`. Los errores hacen que el comando falle; corrígelos en el `.md` y vuelve
+a correrlo. Los `[ilegible]` salen como aviso: confirma que cada hueco sea real.
+
 ## 3. Segmentación [script]
 
 ```
