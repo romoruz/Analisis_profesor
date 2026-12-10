@@ -807,3 +807,39 @@ def test_p_base_cuenta_repetidos_como_preguntas_esperadas(usar_numpy: bool):
     assert all(len(e) == 7 for e in ex)
     assert any(len(set(e)) < 7 for e in ex)  # hay exámenes con tipos repetidos
     assert abs(sum(float(v) for v in probs) - 7.0) < 1e-9
+
+
+def test_muestreo_por_cdf_igual_a_generator_choice_con_mismo_flujo():
+    """U.10.8: bisect sobre la CDF reproduce `Generator.choice(p=...)` y consume 1 uniforme."""
+    from bisect import bisect_right
+
+    import numpy as np
+
+    from analisis_profesor.modelo import _cdf_numpy
+
+    base = np.random.default_rng(123)
+    for k in (2, 6, 10, 15):
+        for _ in range(20):
+            p = base.dirichlet(np.full(k, 0.7))
+            cdf = _cdf_numpy(p.tolist())
+            semilla = int(base.integers(1 << 30))
+            r1 = np.random.default_rng(semilla)
+            r2 = np.random.default_rng(semilla)
+            for _ in range(200):
+                esperado = int(r1.choice(k, p=p))
+                obtenido = bisect_right(cdf, r2.random())
+                assert obtenido == esperado
+            # Mismo estado final: ambos consumieron exactamente un uniforme por sorteo.
+            assert r1.bit_generator.state == r2.bit_generator.state
+
+
+def test_modelo_numpy_y_puro_concuerdan_tras_muestreo_por_cdf():
+    """El camino NumPy sigue siendo el de `legacy/` (ver `test_regresion_exacta_legacy_...`)
+    y las estimaciones del camino Python puro coinciden con él dentro del error MC."""
+    from analisis_profesor.modelo import corre
+
+    cfg = _cfg_seis_arquetipos({4: 1.0})
+    a = corre(cfg, R=20_000, R_rejilla=0, semilla=2026, malla=None, usar_numpy=True)
+    b = corre(cfg, R=20_000, R_rejilla=0, semilla=2026, malla=None, usar_numpy=False)
+    for k in a["K"]:
+        assert abs(a["p_base"][k] - b["p_base"][k]) < 0.03
