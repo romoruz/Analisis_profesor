@@ -79,10 +79,27 @@ verificadores reproducibles (`verificadores.py` + verificación numérica de enu
 | `materias/` | Configuraciones listas (`estmat`, `sd2`) y `_plantilla/` para nuevas materias |
 | `plantillas/` | Plantillas de `FICHA_TECNICA.md`, `GUIA_PARCIAL.md` y guía completa en LaTeX |
 | `scripts/empaquetar_kit.sh` | Empaqueta `dist/kit_analisis_profesor.zip` limpio para chats (sin `legacy/` ni `tests/`) |
+| `docs/GUIA_NUEVA_MATERIA.md` | De un zip a la ficha técnica en 30 minutos, con un `materia.toml` de ejemplo por perfil (`docs/ejemplos_materia/`) |
+| `distribucion/` | Claude Skill, instrucciones para Custom GPT y Gem; viaja dentro del kit |
 | `docs/METODOLOGIA_ESTADISTICA.md` | Fórmulas, supuestos, intervalos creíbles, validación y referencias |
 | `docs/ROADMAP.md` | Historial de fases y pendientes |
 | `AGENTS.md` | Reglas de desarrollo y verificación para colaboradores |
 | `legacy/` | Análisis históricos (PL, SD-II) usados como regresión |
+
+## Pendiente de verificar con datos reales
+
+Estos criterios dependen de material que no está en el repositorio (los exámenes de SD-II y la
+corrida de estmat de la ronda 3), así que no se han podido confirmar. Los tests que los cubren
+están marcados `real` y se saltan solos si faltan los datos:
+
+```bash
+AP_SD2_ZIP=<ruta/a/estudio_parciales.zip> AP_ESTMAT_RONDA3=<ruta/a/trabajo/estmat> pytest -m real
+```
+
+| Tarea | Qué falta confirmar | Dónde |
+|---|---|---|
+| 3.2 similitud de fórmulas | Que con el corpus real de SD-II `P2_2026-10-19:Q1` salga parecido a `T4:3a` (`ap.py similitud <id> --formulas`) | corrida con SD-II |
+| U.10.4 limpieza LaTeX | Que `sugerir-arquetipos` sobre estmat (ronda 3) no baje las cifras de U.3 y que SD-II siga ±0.01 en similitud (el valor por defecto de `similitud` no cambió; la limpieza es opcional con `--limpiar-latex`) | `tests/test_arquetipos.py` (estmat) y `tests/test_similitud.py` (SD-II) |
 
 ## Validación histórica (backtesting sin fuga, H.5 / U.8)
 

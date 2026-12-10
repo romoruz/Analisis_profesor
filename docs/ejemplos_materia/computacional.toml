@@ -1,0 +1,33 @@
+# Ejemplo de materia.toml para el perfil `computacional` (ficticio; ver PROTOCOLO Anexo A).
+# Copia este archivo a trabajo/<id>/materia.toml y cambia los datos por los de tu curso.
+id = "ejemplo_computacional"
+nombre = "Estructuras de Datos y Algoritmos"
+profesor = "Apellido"
+semestre = "2026-II"
+perfil = "computacional"
+
+[objetivo]
+parcial = "P2"
+fecha = "2026-10-15"
+molde = ["P1_2025-04-10", "P1_2026-04-15"]
+
+[formato]
+preguntas = { "4" = 1.0 }
+minutos = [75, 100]
+puntos_por_pregunta = [2.5, 2.5, 2.5, 2.5]
+
+[arquetipos]
+A = ["Análisis de complejidad", 20]
+B = ["Recorridos de grafos", 25]
+C = ["Programación dinámica", 30]
+D = ["Demostración de corrección", 35]
+
+[unidades]
+analisis = ["A", "D"]
+diseno = ["B", "C"]
+
+[modelo]
+semilla = 2026
+beta = 6
+suavizado = 0.3
+rho = 0.6
