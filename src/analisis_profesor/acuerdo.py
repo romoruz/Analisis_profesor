@@ -54,6 +54,39 @@ def _emparejar_etiquetas(
     return pares
 
 
+UMBRAL_ALFA_ACEPTABLE = 0.67
+UMBRAL_PREVALENCIA = 0.80
+
+
+def _aviso_prevalencia(
+    campo: str, res_campo: dict, unidades: Sequence[Sequence[object]]
+) -> str | None:
+    """Aviso si α es bajo pese a un acuerdo alto por baja varianza/prevalencia (U.10.9).
+
+    Con una categoría dominante, α penaliza los pocos desacuerdos (p. ej. 18/19 ítems en la
+    misma categoría y un desacuerdo da α = 0 con 94.7 % de acuerdo exacto): ver Krippendorff
+    (2011), `docs/METODOLOGIA_ESTADISTICA.md` §4. No cambia α ni la clasificación.
+    """
+    if res_campo["varianza_nula"] or res_campo["alfa"] >= UMBRAL_ALFA_ACEPTABLE:
+        return None
+    conteo: dict[object, int] = {}
+    for unidad in unidades:
+        for v in unidad:
+            conteo[v] = conteo.get(v, 0) + 1
+    total = sum(conteo.values())
+    prevalencia = max(conteo.values()) / total if total else 0.0
+    acuerdo = float(res_campo.get("acuerdo_exacto", 0.0))
+    if acuerdo < UMBRAL_PREVALENCIA or prevalencia < UMBRAL_PREVALENCIA:
+        return None
+    n_acuerdo = round(acuerdo * len(unidades))
+    return (
+        f"{campo}: α = {res_campo['alfa']:.3f} con {acuerdo:.1%} de acuerdo exacto "
+        f"({n_acuerdo}/{len(unidades)} ítems) y una categoría con {prevalencia:.1%} de las "
+        "etiquetas: α baja por prevalencia/baja varianza, no necesariamente por "
+        "inconsistencia; revisa los desacuerdos puntuales antes de descartar el rasgo."
+    )
+
+
 def calcular_acuerdo(
     materia: str,
     raiz_trabajo: Path | None = None,
@@ -88,6 +121,7 @@ def calcular_acuerdo(
 
     por_campo: dict[str, dict] = {}
     desacuerdos: list[dict] = []
+    avisos: list[str] = []
     for campo, metrica, orden in campos_eval:
         unidades: list[list[object]] = []
         for item_id, lista_et in grupos:
@@ -106,6 +140,10 @@ def calcular_acuerdo(
                 usar_numpy=usar_numpy,
             )
             res_campo["alfa"] = round(res_campo["alfa"], 4)
+            aviso = _aviso_prevalencia(campo, res_campo, unidades)
+            if aviso is not None:
+                res_campo["aviso_prevalencia"] = aviso
+                avisos.append(aviso)
             por_campo[campo] = res_campo
 
     inestables = [
@@ -126,6 +164,7 @@ def calcular_acuerdo(
         "muestra_recomendada_ok": n_items >= 20,
         "por_campo": por_campo,
         "rasgos_inestables": inestables,
+        "avisos": avisos,
         "desacuerdos": sorted(desacuerdos, key=lambda d: (d["item_id"], d["campo"])),
         "resumen": {
             "n_campos_evaluados": len(por_campo),

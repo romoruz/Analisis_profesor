@@ -38,7 +38,7 @@ puntos_por_pregunta = []
 [restricciones]
 # obligatorios = ["T"]
 # al_menos_uno_de = [["H", "I", "J", "K"]]
-# a_lo_mas = { contraste = 2 }
+# a_lo_mas = { contraste = 2 }   # el nombre puede ser un [grupos] o una [unidades]
 # puntos = { T = 20 }
 
 # Rúbrica propia: nombre = [peso, base, máximo]. Si se omite, base del Anexo A + extras del perfil.

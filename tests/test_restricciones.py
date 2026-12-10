@@ -263,3 +263,44 @@ def test_a_lo_mas_filtra_examenes_que_sin_tope_excederian_el_grupo():
         _, con_tope = simula(cfg_con_tope, 200, _crear_rng(2026, usar_numpy=usar_np), guardar=True)
         assert len(con_tope) == 200
         assert all(1 <= sum(1 for a in ex if a in contraste) <= 2 for ex in con_tope)
+
+
+def test_u10_9_a_lo_mas_acepta_nombre_de_unidad_sin_duplicar_en_grupos():
+    """U.10.9: `a_lo_mas` puede usar un nombre de `[unidades]` sin declararlo en `[grupos]`."""
+    cfg = {
+        "arquetipos": {
+            "A": ("A", 20),
+            "B": ("B", 20),
+            "H": ("H", 20),
+            "I": ("I", 20),
+            "J": ("J", 20),
+            "K": ("K", 20),
+        },
+        "material": {"A": 1.0, "B": 1.0, "H": 6.0, "I": 6.0, "J": 6.0, "K": 6.0},
+        "molde": {"H": 1, "I": 1, "J": 1, "K": 1},
+        "pi_molde": (1.0, 1.0),
+        "N": {4: 1.0},
+        "ventana": (60.0, 100.0),
+        "unidades": {"contraste": ["H", "I", "J", "K"]},
+        "restricciones": {"a_lo_mas": {"contraste": 2}},
+    }
+    contraste = {"H", "I", "J", "K"}
+    for usar_np in (True, False):
+        _, exs = simula(cfg, 200, _crear_rng(2026, usar_numpy=usar_np), guardar=True)
+        assert len(exs) == 200
+        assert all(sum(1 for a in ex if a in contraste) <= 2 for ex in exs)
+
+    # Un nombre que no está ni en [grupos] ni en [unidades] sigue fallando.
+    malo = {**cfg, "restricciones": {"a_lo_mas": {"otro": 1}}}
+    with pytest.raises(ValueError, match="a_lo_mas"):
+        simula(malo, 10, _crear_rng(1), guardar=True)
+
+    # Si el mismo nombre está en ambos, gana [grupos].
+    ambos = {
+        **cfg,
+        "grupos": {"contraste": ["H", "I"]},
+        "restricciones": {"a_lo_mas": {"contraste": 1}},
+    }
+    _, exs = simula(ambos, 200, _crear_rng(2026), guardar=True)
+    assert all(sum(1 for a in ex if a in {"H", "I"}) <= 1 for ex in exs)
+    assert any(sum(1 for a in ex if a in {"J", "K"}) == 2 for ex in exs)

@@ -196,7 +196,9 @@ ejercicio de tarea del alcance**:
 
 **Consistencia:** etiqueta los rasgos de los exámenes **dos veces**, la segunda sin mirar la
 primera, y corre `python ap.py acuerdo <id>`. Revisa a conciencia los rasgos con desacuerdo y
-deja una sola versión.
+deja una sola versión. Si un rasgo sale con α bajo pero con un acuerdo exacto alto (≥ 80 %) y una
+categoría dominante, el script lo avisa (`avisos` de `05_acuerdo.json`): α penaliza la baja
+varianza, así que revisa los desacuerdos puntuales en vez de descartar el rasgo.
 
 **Punto de control:** muestra al usuario la tabla de arquetipos y las fuentes de cada pregunta
 de examen (no todos los rasgos). Si dijo "hazlo todo", sigue.

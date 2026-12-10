@@ -101,3 +101,46 @@ def test_acuerdo_contra_etiquetas_externas_y_error_sin_segunda_pasada(
     assert main(["acuerdo", "mini", "--contra", str(contra)]) == 0
     assert (carpeta / "05_acuerdo.json").is_file()
     assert json.loads((carpeta / "05_acuerdo.json").read_text(encoding="utf-8")) == res
+
+
+def test_u10_9_alfa_cero_por_prevalencia_emite_aviso_con_porcentaje_de_acuerdo(
+    mini_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+):
+    """18/19 ítems con la misma categoría y un desacuerdo: α = 0, 94.7 % de acuerdo, aviso."""
+    from analisis_profesor.acuerdo import calcular_acuerdo
+    from analisis_profesor.config import leer_config_materia
+    from analisis_profesor.esquemas import Etiqueta
+    from analisis_profesor.etiquetas import escribir_etiquetas
+
+    raiz = tmp_path / "trabajo"
+    carpeta = raiz / "mini"
+    shutil.copytree(mini_dir, carpeta)
+    rasgos = leer_config_materia(carpeta)["rasgos"]
+    base = {r: b for r, (_w, b, _m) in rasgos.items()}
+    etiquetas = []
+    for i in range(1, 20):
+        for pasada in (1, 2):
+            rasgos_i = dict(base)
+            if i == 19 and pasada == 2:
+                primero = next(iter(rasgos_i))
+                rasgos_i[primero] = rasgos[primero][2]  # un único desacuerdo en un rasgo
+            etiquetas.append(
+                Etiqueta(item_id=f"X:{i}", arquetipo="A", rasgos=rasgos_i, pasada=pasada)
+            )
+    escribir_etiquetas(carpeta / "05_etiquetas.csv", etiquetas, rasgos)
+
+    res = calcular_acuerdo("mini", raiz_trabajo=raiz, semilla=2026)
+    campo = next(iter(rasgos))
+    info = res["por_campo"][campo]
+    assert info["alfa"] == pytest.approx(0.0, abs=1e-9)
+    assert info["acuerdo_exacto"] == pytest.approx(18 / 19, abs=1e-4)
+    assert "aviso_prevalencia" in info
+    assert "94.7%" in info["aviso_prevalencia"]
+    assert "18/19" in info["aviso_prevalencia"]
+    assert info["aviso_prevalencia"] in res["avisos"]
+    # Un campo sin desacuerdos no genera aviso.
+    assert "aviso_prevalencia" not in res["por_campo"]["arquetipo"]
+
+    monkeypatch.chdir(tmp_path)
+    assert main(["acuerdo", "mini"]) == 0
+    assert "Aviso:" in capsys.readouterr().out

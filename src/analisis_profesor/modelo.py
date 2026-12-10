@@ -213,7 +213,8 @@ def _preparar_contexto_simulacion(
             f"Hay {len(obligatorios_idx)} obligatorios en restricciones, pero N máximo es {max_nv}."
         )
 
-    grupos_raw = cfg.get("grupos") or {}
+    # U.10.9: `a_lo_mas` acepta nombres de `[unidades]` además de `[grupos]` (gana `[grupos]`).
+    grupos_raw = {**(cfg.get("unidades") or {}), **(cfg.get("grupos") or {})}
     a_lo_mas_cfg = _validar_a_lo_mas(
         rest_cfg.get("a_lo_mas"),
         grupos_raw,
@@ -1320,8 +1321,16 @@ def construir_cfg_desde_etiquetas(
     }
     grupos_out = {nom: arqs for nom, arqs in grupos_out.items() if arqs}
 
+    unidades_raw = config.get("unidades") or {}
+    unidades_out = {
+        str(nom): [str(k) for k in lst if str(k) in k_set]
+        for nom, lst in unidades_raw.items()
+    }
+    unidades_out = {nom: arqs for nom, arqs in unidades_out.items() if arqs}
+
+    # U.10.9: `a_lo_mas` puede nombrar una unidad de `[unidades]` sin duplicarla en `[grupos]`.
     a_lo_mas_cfg = _validar_a_lo_mas(
-        rest_cfg.get("a_lo_mas"), grupos_out, k_set, ob_cfg
+        rest_cfg.get("a_lo_mas"), {**unidades_out, **grupos_out}, k_set, ob_cfg
     )
     pts_cfg = {str(k): float(v) for k, v in (rest_cfg.get("puntos") or {}).items()}
     restricciones_out = {
@@ -1354,12 +1363,6 @@ def construir_cfg_desde_etiquetas(
         cfg_salida["restricciones"] = restricciones_out
     if grupos_out:
         cfg_salida["grupos"] = grupos_out
-    unidades_raw = config.get("unidades") or {}
-    unidades_out = {
-        str(nom): [str(k) for k in lst if str(k) in k_set]
-        for nom, lst in unidades_raw.items()
-    }
-    unidades_out = {nom: arqs for nom, arqs in unidades_out.items() if arqs}
     if unidades_out:
         cfg_salida["unidades"] = unidades_out
     puntos_molde = derivar_puntos_molde(
