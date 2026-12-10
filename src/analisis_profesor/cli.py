@@ -63,6 +63,11 @@ def main(argv: list[str] | None = None) -> int:
     s_chq.add_argument("materia", help="id de la materia en trabajo/<id>/")
     s_sim = sub.add_parser("similitud", help="03_items.jsonl -> 04_similitud.json")
     s_sim.add_argument("materia", help="id de la materia en trabajo/<id>/")
+    s_sim.add_argument(
+        "--formulas",
+        action="store_true",
+        help="además compara las fórmulas LaTeX por estructura -> 04_similitud_formulas.json",
+    )
     s_arq = sub.add_parser(
         "sugerir-arquetipos",
         help="03_items.jsonl -> 05_arquetipos_sugeridos.json (unidades del temario, TF-IDF + Ward)",
@@ -260,6 +265,21 @@ def main(argv: list[str] | None = None) -> int:
         for qid, entrada in res["preguntas_examen"].items():
             cand, sim = entrada["mas_parecidos"][0] if entrada["mas_parecidos"] else ("-", 0.0)
             print(f"  {qid} -> {cand} ({sim:.3f}) [{entrada['clasificacion']}]")
+        if a.formulas:
+            from analisis_profesor.formulas import calcular_similitud_formulas
+
+            rf = calcular_similitud_formulas(a.materia)
+            lbf = rf["linea_base_material"]
+            print(
+                f"Similitud de fórmulas [{rf['metodo']}] (n_pares material={lbf['n_pares']}, "
+                f"p95={lbf['p95']:.3f}) en trabajo/{a.materia}/04_similitud_formulas.json"
+            )
+            if "aviso" in rf:
+                print(f"  Aviso: {rf['aviso']}")
+            for qid, ent in rf["preguntas_examen"].items():
+                if ent["mas_parecidos"]:
+                    m = ent["mas_parecidos"][0]
+                    print(f"  {qid} -> {m['id']} ({m['similitud']:.3f}) [{m['metodo']}]")
         return 0
     if a.cmd == "sugerir-arquetipos":
         ruta_items = Path("trabajo") / a.materia / "03_items.jsonl"
