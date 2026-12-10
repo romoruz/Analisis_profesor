@@ -344,3 +344,64 @@ def test_dificultad_sd2_con_items_reales(sd2_dir: Path, tmp_path: Path):
     assert res["alcance_objetivo"]["delta_pares_media"] == 0.4
     assert res["todo_el_curso"]["delta_pares_media"] == -0.27
     assert res["dificultad_total_examen"]["P2_2020-04-29"] == 13.37
+
+
+def _mini_con_items(mini_dir: Path, raiz: Path, *, con_calificaciones: bool) -> None:
+    """Copia `mini`, segmenta su texto a `03_items.jsonl` y (opcional) quita calificaciones."""
+    shutil.copytree(mini_dir, raiz / "mini")
+    if not con_calificaciones:
+        for md in (raiz / "mini" / "02_texto").glob("*.md"):
+            lineas = md.read_text(encoding="utf-8").splitlines()
+            md.write_text(
+                "\n".join(ln for ln in lineas if not ln.startswith("calificacion_alumno:")) + "\n",
+                encoding="utf-8",
+            )
+    segmentar_carpeta("mini", raiz_trabajo=raiz)
+
+
+def test_guardia_calificaciones_mini_sin_puntos_obtenidos(mini_dir: Path, tmp_path: Path):
+    """U.10.5: con `03_items.jsonl` sin `puntos_obtenidos`, `puntos` del CSV no cuenta."""
+    from analisis_profesor.dificultad import calcular_dificultad
+    from analisis_profesor.ficha import generar_ficha_tecnica
+    from analisis_profesor.modelo import calcular_modelo
+
+    raiz = tmp_path / "trabajo"
+    _mini_con_items(mini_dir, raiz, con_calificaciones=False)
+    # El CSV de mini sí trae `puntos` en P1_2026-04-15: sin items con nota, no es calificación.
+    assert "2.5" in (raiz / "mini" / "05_etiquetas.csv").read_text(encoding="utf-8")
+
+    res = calcular_dificultad("mini", raiz_trabajo=raiz, semilla=2026)
+    assert res["contra_calificaciones"] is None
+    assert res["desempeno_por_arquetipo"] == []
+
+    calcular_modelo(
+        "mini", raiz_trabajo=raiz, semilla=2026, n_simulaciones=200, n_rejilla=40, n_sorteos=5
+    )
+    ficha = generar_ficha_tecnica("mini", raiz_trabajo=raiz, fecha="2026-12-04")
+    texto = ficha.read_text(encoding="utf-8")
+    assert "## 6." in texto
+    assert "Tu desempeño" not in texto
+    assert "Puntos perdidos" not in texto
+
+
+def test_guardia_calificaciones_mini_con_puntos_obtenidos(mini_dir: Path, tmp_path: Path):
+    """Con calificaciones reales en los ítems, la salida de calificaciones se conserva."""
+    from analisis_profesor.dificultad import calcular_dificultad
+    from analisis_profesor.ficha import generar_ficha_tecnica
+    from analisis_profesor.modelo import calcular_modelo
+
+    raiz = tmp_path / "trabajo"
+    _mini_con_items(mini_dir, raiz, con_calificaciones=True)
+
+    res = calcular_dificultad("mini", raiz_trabajo=raiz, semilla=2026)
+    assert res["contra_calificaciones"] is not None
+    assert res["contra_calificaciones"]["n"] == 4
+    assert res["desempeno_por_arquetipo"]
+
+    calcular_modelo(
+        "mini", raiz_trabajo=raiz, semilla=2026, n_simulaciones=200, n_rejilla=40, n_sorteos=5
+    )
+    texto = generar_ficha_tecnica("mini", raiz_trabajo=raiz, fecha="2026-12-04").read_text(
+        encoding="utf-8"
+    )
+    assert "## 7. Tu desempeño (si hay calificaciones)" in texto

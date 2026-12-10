@@ -87,6 +87,9 @@ MODELO_POR_DEFECTO: dict[str, Any] = {
     "beta": 6,
     "suavizado": 0.3,
     "rho": 0.6,
+    # U.10.7: veces máximas que un mismo arquetipo puede aparecer en un examen simulado.
+    # 1 = comportamiento histórico (sin repetidos; q > |K| nunca se acepta).
+    "max_por_arquetipo": 1,
 }
 
 
@@ -354,6 +357,9 @@ def leer_config_materia(ruta_o_carpeta: Path) -> dict[str, Any]:
     modelo["beta"] = float(modelo["beta"])
     modelo["suavizado"] = float(modelo["suavizado"])
     modelo["rho"] = float(modelo["rho"])
+    modelo["max_por_arquetipo"] = int(modelo["max_por_arquetipo"])
+    if modelo["max_por_arquetipo"] < 1:
+        raise ValueError("modelo.max_por_arquetipo debe ser un entero >= 1")
 
     rest_raw = crudo.get("restricciones") or {}
     al_menos_raw = rest_raw.get("al_menos_uno_de") or []

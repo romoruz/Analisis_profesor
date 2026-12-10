@@ -162,8 +162,14 @@ def compara(
     top: int = 3,
     *,
     usar_sklearn: bool | None = None,
+    limpiar_latex: bool = False,
 ) -> dict:
-    """Compara cada `(id, texto)` de `consultas` contra `base` y clasifica reciclaje."""
+    """Compara cada `(id, texto)` de `consultas` contra `base` y clasifica reciclaje.
+
+    Con `limpiar_latex=True` quita antes de vectorizar los comandos estructurales de LaTeX y
+    las muletillas de examen en inglés (`limpiar_para_tfidf`); por defecto el texto se
+    normaliza solo con `norm`, igual que en la regresión contra `legacy/`.
+    """
     if not consultas or not base:
         return {
             "linea_base_media": 0.0,
@@ -174,7 +180,8 @@ def compara(
             "top": {},
         }
     items = [(i, t, "q") for i, t in consultas] + [(i, t, "b") for i, t in base]
-    s = matriz([preparar_para_tfidf(t) for _, t, _ in items], usar_sklearn=usar_sklearn)
+    prep = preparar_para_tfidf if limpiar_latex else norm
+    s = matriz([prep(t) for _, t, _ in items], usar_sklearn=usar_sklearn)
     ib = [k for k, it in enumerate(items) if it[2] == "b"]
     pares = [s[a][b] for idx, a in enumerate(ib) for b in ib[idx + 1 :]]
     p95 = _percentil_lineal(pares, 95.0) if pares else 0.0
@@ -205,8 +212,13 @@ def calcular_similitud(
     umbral_copia: float = 0.5,
     top: int = 3,
     usar_sklearn: bool | None = None,
+    limpiar_latex: bool = False,
 ) -> dict:
-    """Ejecuta el paso 4 sobre `trabajo/<materia>/03_items.jsonl` -> `04_similitud.json`."""
+    """Ejecuta el paso 4 sobre `trabajo/<materia>/03_items.jsonl` -> `04_similitud.json`.
+
+    `limpiar_latex=True` (ver `compara`) es opcional y se anota en el JSON; sin él la salida
+    es idéntica a la de siempre.
+    """
     base_dir = (raiz_trabajo or Path("trabajo")) / materia
     items = list(leer_jsonl(base_dir / "03_items.jsonl", Item))
     etiquetables = [it for it in items if not it.padre_id]
@@ -215,7 +227,8 @@ def calcular_similitud(
         (it.id, it.texto) for it in etiquetables if it.tipo_doc in ("tarea", "clase", "notas")
     ]
     if len(material) >= 2:
-        s_mat = matriz([preparar_para_tfidf(t) for _, t in material], usar_sklearn=usar_sklearn)
+        prep = preparar_para_tfidf if limpiar_latex else norm
+        s_mat = matriz([prep(t) for _, t in material], usar_sklearn=usar_sklearn)
         pares_mat = [
             s_mat[a][b] for a in range(len(material)) for b in range(a + 1, len(material))
         ]
@@ -239,7 +252,14 @@ def calcular_similitud(
     for clave in sorted(grupos_ex):
         qs = grupos_ex[clave]
         referencia = material + examenes_previos
-        r = compara(qs, referencia, umbral_copia=umbral_copia, top=top, usar_sklearn=usar_sklearn)
+        r = compara(
+            qs,
+            referencia,
+            umbral_copia=umbral_copia,
+            top=top,
+            usar_sklearn=usar_sklearn,
+            limpiar_latex=limpiar_latex,
+        )
         for qid, entrada in r["top"].items():
             preguntas_examen[qid] = {
                 "mas_parecidos": entrada["mas_parecidos"],
@@ -268,6 +288,7 @@ def calcular_similitud(
                 umbral_copia=umbral_copia,
                 top=top,
                 usar_sklearn=usar_sklearn,
+                limpiar_latex=limpiar_latex,
             )
             tareas_entre_si[doc_id] = r_t["top"]
         tareas_previas.extend(ejercicios)
@@ -279,6 +300,8 @@ def calcular_similitud(
         "tareas_entre_si": tareas_entre_si,
         "procedencia": construir_procedencia(base_dir, ("03_items.jsonl",)),
     }
+    if limpiar_latex:
+        resultado["limpiar_latex"] = True
     (base_dir / "04_similitud.json").write_text(
         json.dumps(resultado, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
