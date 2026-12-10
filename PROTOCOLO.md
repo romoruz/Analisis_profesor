@@ -245,6 +245,10 @@ python ap.py modelo <id>
   - probabilidad de que haya demostración;
   - combinaciones más probables;
   - backtesting, si hay 2 o más exámenes del mismo parcial.
+  - `chequeo_predictivo`: percentil de q, minutos y mezcla de reciclaje de cada examen del molde
+    dentro de lo simulado (con n) y avisos si cae fuera de 5-95;
+  - `robustez_etiquetado`: si hay una segunda pasada de etiquetas (`pasada = 2`), cuánto cambian
+    las probabilidades por arquetipo y por unidad al correr el modelo con ella.
 
 Los pesos del material, el molde, la rotación y el formato salen **automáticamente** de
 `05_etiquetas.csv` y `materia.toml`. No los inventes a mano.

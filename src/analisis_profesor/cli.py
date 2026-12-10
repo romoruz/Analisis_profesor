@@ -421,6 +421,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  Aviso rotación: {aviso}")
         for aviso in res.get("avisos_modelo", []):
             print(f"  Aviso: {aviso}")
+        for aviso in res.get("chequeo_predictivo", {}).get("avisos", []):
+            print(f"  Aviso (chequeo predictivo): {aviso}")
         for p_item in sorted(res["predicciones"], key=lambda d: -d["p_media"]):
             print(
                 f"  {p_item['arquetipo']}: base={p_item['p_media']:.3f} "
