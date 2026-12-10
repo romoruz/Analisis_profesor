@@ -102,6 +102,11 @@ def main(argv: list[str] | None = None) -> int:
     s_mod.add_argument("--simulaciones", type=int, default=20_000, help="réplicas base (R)")
     s_mod.add_argument("--rejilla", type=int, default=3_000, help="réplicas por punto de malla")
     s_mod.add_argument("--sorteos", type=int, default=5, help="número de simulacros sorteados")
+    s_mod.add_argument(
+        "--fecha",
+        default=None,
+        help="fecha de la predicción AAAA-MM-DD para el diario (por defecto hoy)",
+    )
     s_ver = sub.add_parser("verificar", help="ejecuta los bloques `verificacion` de 08_banco.md")
     s_ver.add_argument("materia", help="id de la materia en trabajo/<id>/")
     s_ver.add_argument("--timeout", type=float, default=15.0, help="límite por ejercicio (s)")
@@ -385,6 +390,7 @@ def main(argv: list[str] | None = None) -> int:
             n_simulaciones=a.simulaciones,
             n_rejilla=a.rejilla,
             n_sorteos=a.sorteos,
+            fecha_prediccion=a.fecha,
         )
         print(
             f"Modelo calculado en trabajo/{a.materia}/07_modelo.json "

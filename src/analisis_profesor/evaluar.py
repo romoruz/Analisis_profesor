@@ -53,8 +53,11 @@ def _cargar_examen_real(
     examen: str,
     base: Path,
     cfg: Mapping[str, Any],
-) -> tuple[str, list[dict[str, Any]], Counter[str], dict[str, Any]]:
-    """Carga preguntas etiquetadas del examen real y conteos previos para 'solo frecuencia'."""
+) -> tuple[str, list[dict[str, Any]], Counter[str], dict[str, Any], str]:
+    """Carga preguntas etiquetadas del examen real y conteos previos para 'solo frecuencia'.
+
+    El último elemento es la fecha del examen (AAAA-MM-DD) o `""` si no se pudo determinar.
+    """
     ruta_ex = Path(examen)
     arqs_a_unidad: dict[str, str] = {}
     for nom_u, arqs_u in (cfg.get("unidades") or {}).items():
@@ -143,7 +146,18 @@ def _cargar_examen_real(
     if not preguntas:
         raise ValueError(f"No se encontraron preguntas etiquetadas para el examen {ex_id!r}.")
     frec = frec_material if frec_material else frec_otros
-    return ex_id, preguntas, frec, meta_extra
+    return ex_id, preguntas, frec, meta_extra, fecha_ex
+
+
+def _fecha_prediccion(pred: Mapping[str, Any]) -> str:
+    """Fecha ISO de la predicción (`fecha_prediccion` de 07_modelo.json o `fecha_emision`)."""
+    for clave in ("fecha_prediccion", "fecha_emision"):
+        val = str(pred.get(clave) or "").strip()
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", val):
+            return val
+        if val:
+            raise ValueError(f"`{clave}` debe ser AAAA-MM-DD (llegó {val!r}).")
+    return ""
 
 
 def _p_unidad_desde_arquetipos(p_base: Mapping[str, float], arqs_u: Sequence[str]) -> float:
@@ -331,10 +345,29 @@ def evaluar_prediccion(
     ruta_pred = _resolver_ruta_prediccion(materia, base, ruta_prediccion, raiz_predicciones)
     pred = json.loads(ruta_pred.read_text(encoding="utf-8"))
 
-    ex_id, preguntas, frec_previa, meta_extra = _cargar_examen_real(examen, base, cfg)
+    ex_id, preguntas, frec_previa, meta_extra, fecha_examen = _cargar_examen_real(
+        examen, base, cfg
+    )
     n_preg = len(preguntas)
     unidades_cfg: dict[str, list[str]] = cfg.get("unidades") or {}
     avisos: list[str] = ["Evaluación sobre n=1 examen real (exploratorio)."]
+    fecha_pred = _fecha_prediccion(pred)
+    if fecha_pred and fecha_examen and fecha_pred > fecha_examen:
+        raise ValueError(
+            f"La predicción {ruta_pred} está fechada {fecha_pred}, después del examen "
+            f"({fecha_examen}): no es una predicción previa y no se puede evaluar. "
+            "Usa una predicción congelada antes del examen (`--prediccion <archivo.json>`)."
+        )
+    if not fecha_pred:
+        avisos.append(
+            "La predicción no trae `fecha_prediccion` ni `fecha_emision`: no se puede verificar "
+            "que sea anterior al examen."
+        )
+    elif not fecha_examen:
+        avisos.append(
+            f"No se pudo determinar la fecha del examen; no se verificó que la predicción "
+            f"({fecha_pred}) sea anterior."
+        )
     sin_frec = False
 
     corridas_raw = pred.get("corridas")
@@ -448,6 +481,8 @@ def evaluar_prediccion(
         "materia": materia,
         "examen": ex_id,
         "n_preguntas_examen": n_preg,
+        "fecha_examen": fecha_examen or None,
+        "fecha_prediccion": fecha_pred or None,
         "exploratorio": True,
         "prediccion": str(ruta_pred),
         "avisos": avisos,

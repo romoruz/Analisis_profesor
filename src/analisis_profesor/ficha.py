@@ -15,8 +15,7 @@ from analisis_profesor.esquemas import Etiqueta, Item, leer_jsonl
 from analisis_profesor.etiquetas import leer_etiquetas
 from analisis_profesor.modelo import calcular_esperadas_por_unidad
 from analisis_profesor.plan import calcular_plan
-
-VERSION_PROTOCOLO = 10
+from analisis_profesor.procedencia import VERSION_PROTOCOLO
 
 
 def _fmt_num(val: float) -> str:
